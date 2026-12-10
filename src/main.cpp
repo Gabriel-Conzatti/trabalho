@@ -4,11 +4,14 @@
 
 // Microfone MAX9814: OUT -> GPIO34, VDD -> 3V3, GND -> GND (GAIN e A/R livres).
 // Sensor ENS160 (I2C): SDA -> GPIO33, SCL -> GPIO22, VIN -> 3V3, GND -> GND.
+// Sensor PIR: OUT -> GPIO35, VCC -> VIN (5V), GND -> GND.
 // Pinagem da tela: ver platformio.ini.
 
 TFT_eSPI tft;
 
 const uint8_t PINO_MIC = 34;
+const uint8_t PINO_PIR = 35;
+const uint32_t PIR_AQUECIMENTO_MS = 30000;  // o PIR da leituras falsas logo apos ligar
 const uint8_t PINO_SDA = 33, PINO_SCL = 22;
 const int LIMITE_SOM = 400;   // pico-a-pico acima disso = "som detectado"
 const int PP_MAX = 2000;      // pico-a-pico que enche a barra
@@ -111,7 +114,7 @@ void desenharFixo() {
   tft.fillScreen(FUNDO);
 
   tft.fillRect(0, 0, tft.width(), 30, TOPO);
-  texto("Monitor Ambiente", 8, 15, ML_DATUM, TFT_WHITE, TOPO, 4);
+  texto("Ambiente", 8, 15, ML_DATUM, TFT_WHITE, TOPO, 4);
 
   tft.fillRoundRect(CO2_X, CARD_Y, CARD_W, CARD_H, 8, CARTAO);
   texto("CO2", CO2_X + 8, CARD_Y + 6, TL_DATUM, ROTULO, CARTAO, 2);
@@ -186,14 +189,45 @@ void desenharSom(int pp) {
   }
 }
 
-void desenharRelogio() {
+void lerPIR() {
   static uint32_t ultimo = 0;
-  if (millis() - ultimo < 1000) return;
+  static uint32_t ultimoMovimento = 0;
+  static bool jaDetectou = false;
+  static int estadoAnterior = -1;
+  if (ultimo && millis() - ultimo < 250) return;
   ultimo = millis();
-  uint32_t s = millis() / 1000;
-  char txt[12];
-  snprintf(txt, sizeof(txt), "%02lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
-  texto(txt, tft.width() - 8, 15, MR_DATUM, ROTULO, TOPO, 2, 70);
+
+  bool aquecendo = millis() < PIR_AQUECIMENTO_MS;
+  bool movimento = !aquecendo && digitalRead(PINO_PIR) == HIGH;
+  if (movimento) { ultimoMovimento = millis(); jaDetectou = true; }
+
+  int estado = aquecendo ? 0 : (movimento ? 1 : 2);
+  if (estado != estadoAnterior) {
+    const char* nomes[] = {"aquecendo", "MOVIMENTO", "sem movimento"};
+    Serial.printf("PIR %s\n", nomes[estado]);
+  }
+
+  char txt[24];
+  uint16_t cor;
+  if (aquecendo) {
+    snprintf(txt, sizeof(txt), "PIR iniciando %lus", (PIR_AQUECIMENTO_MS - millis()) / 1000 + 1);
+    cor = APAGADO;
+  } else if (movimento) {
+    strcpy(txt, "MOVIMENTO!");
+    cor = LARANJA;
+  } else if (jaDetectou) {
+    uint32_t s = (millis() - ultimoMovimento) / 1000;
+    if (s < 60) snprintf(txt, sizeof(txt), "parado ha %lus", s);
+    else snprintf(txt, sizeof(txt), "parado ha %lum", s / 60);
+    cor = APAGADO;
+  } else {
+    strcpy(txt, "sem movimento");
+    cor = APAGADO;
+  }
+
+  if (estado != estadoAnterior) tft.fillRoundRect(164, 4, 152, 22, 11, cor);
+  texto(txt, 240, 15, MC_DATUM, movimento ? TFT_BLACK : TFT_WHITE, cor, 2, 140);
+  estadoAnterior = estado;
 }
 
 // ---------- Leituras ----------
@@ -249,9 +283,10 @@ void lerCO2() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("== Tela + MAX9814 (GPIO34) + ENS160 (I2C 33/22) ==");
+  Serial.println("== Tela + MAX9814 (GPIO34) + ENS160 (I2C 33/22) + PIR (GPIO35) ==");
 
   analogSetPinAttenuation(PINO_MIC, ADC_11db);
+  pinMode(PINO_PIR, INPUT);
 
   Wire.begin(PINO_SDA, PINO_SCL);
   escanearI2C();
@@ -265,5 +300,5 @@ void setup() {
 void loop() {
   lerMicrofone();
   lerCO2();
-  desenharRelogio();
+  lerPIR();
 }
