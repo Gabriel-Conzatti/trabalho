@@ -1,25 +1,269 @@
 #include <Arduino.h>
 #include <TFT_eSPI.h>
+#include <Wire.h>
+
+// Microfone MAX9814: OUT -> GPIO34, VDD -> 3V3, GND -> GND (GAIN e A/R livres).
+// Sensor ENS160 (I2C): SDA -> GPIO33, SCL -> GPIO22, VIN -> 3V3, GND -> GND.
+// Pinagem da tela: ver platformio.ini.
 
 TFT_eSPI tft;
 
-// Reinicia a tela a cada ciclo para que ela funcione mesmo se a ligacao for corrigida com o ESP32 ligado.
-const uint16_t CORES[] = {TFT_RED, TFT_GREEN, TFT_BLUE, TFT_BLACK};
-uint8_t ciclo = 0;
+const uint8_t PINO_MIC = 34;
+const uint8_t PINO_SDA = 33, PINO_SCL = 22;
+const int LIMITE_SOM = 400;   // pico-a-pico acima disso = "som detectado"
+const int PP_MAX = 2000;      // pico-a-pico que enche a barra
+const int AMOSTRAS = 400;     // ~30 ms de audio por leitura
+
+// Paleta
+const uint16_t FUNDO = TFT_BLACK;
+const uint16_t CARTAO = 0x18E3;
+const uint16_t TOPO = 0x0193;
+const uint16_t ROTULO = 0xAD55;
+const uint16_t VERDE = 0x07E8, LIMA = 0x97E0, AMARELO = 0xFFE0, LARANJA = 0xFC60, VERMELHO = 0xF8A2;
+const uint16_t APAGADO = 0x2945;
+
+// Layout para 320x240 (rotacao 1)
+const int CO2_X = 4, TVOC_X = 162, CARD_Y = 34, CARD_W = 154, CARD_H = 100;
+const int AQI_Y = 138, AQI_H = 44;
+const int SOM_Y = 186, SOM_H = 50;
+const int SEG_N = 20, SEG_X = 12, SEG_PASSO = 15, SEG_W = 13, SEG_Y = 210, SEG_H = 18;
+
+uint8_t ensAddr = 0;  // 0 = nao encontrado
+
+struct Nivel { const char* nome; uint16_t cor; };
+
+Nivel nivelCO2(int ppm) {
+  if (ppm < 800) return {"Bom", VERDE};
+  if (ppm < 1000) return {"Moderado", AMARELO};
+  if (ppm < 1500) return {"Ruim", LARANJA};
+  return {"Muito ruim", VERMELHO};
+}
+
+Nivel nivelTVOC(int ppb) {
+  if (ppb < 220) return {"Bom", VERDE};
+  if (ppb < 660) return {"Moderado", AMARELO};
+  if (ppb < 2200) return {"Ruim", LARANJA};
+  return {"Muito ruim", VERMELHO};
+}
+
+Nivel nivelAQI(int aqi) {
+  const Nivel n[] = {{"Excelente", VERDE}, {"Bom", LIMA}, {"Moderado", AMARELO},
+                     {"Ruim", LARANJA}, {"Insalubre", VERMELHO}};
+  return n[constrain(aqi, 1, 5) - 1];
+}
+
+uint16_t corSegmento(int i) {
+  if (i < SEG_N * 6 / 10) return VERDE;
+  if (i < SEG_N * 85 / 100) return AMARELO;
+  return VERMELHO;
+}
+
+// ---------- ENS160 ----------
+
+bool ensLer(uint8_t reg, uint8_t* buf, uint8_t n) {
+  Wire.beginTransmission(ensAddr);
+  Wire.write(reg);
+  if (Wire.endTransmission(false) != 0) return false;
+  if (Wire.requestFrom(ensAddr, n) != n) return false;
+  for (uint8_t i = 0; i < n; i++) buf[i] = Wire.read();
+  return true;
+}
+
+void ensIniciar() {
+  for (uint8_t a : {0x52, 0x53}) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) { ensAddr = a; break; }
+  }
+  uint8_t id[2];
+  if (!ensAddr || !ensLer(0x00, id, 2) || id[0] != 0x60 || id[1] != 0x01) {
+    Serial.println("ENS160 nao encontrado");
+    ensAddr = 0;
+    return;
+  }
+  Wire.beginTransmission(ensAddr);
+  Wire.write(0x10);
+  Wire.write(0x02);  // modo standard
+  Wire.endTransmission();
+  Serial.printf("ENS160 OK em 0x%02X\n", ensAddr);
+}
+
+void escanearI2C() {
+  Serial.print("I2C:");
+  int total = 0;
+  for (uint8_t a = 1; a < 127; a++) {
+    Wire.beginTransmission(a);
+    if (Wire.endTransmission() == 0) { Serial.printf(" 0x%02X", a); total++; }
+  }
+  Serial.println(total ? "" : " nenhum");
+}
+
+// ---------- Desenho ----------
+
+void texto(const char* s, int x, int y, uint8_t datum, uint16_t cor, uint16_t fundo, int fonte, int padding = 0) {
+  tft.setTextDatum(datum);
+  tft.setTextColor(cor, fundo);
+  tft.setTextPadding(padding);
+  tft.drawString(s, x, y, fonte);
+  tft.setTextPadding(0);
+}
+
+void desenharFixo() {
+  tft.fillScreen(FUNDO);
+
+  tft.fillRect(0, 0, tft.width(), 30, TOPO);
+  texto("Monitor Ambiente", 8, 15, ML_DATUM, TFT_WHITE, TOPO, 4);
+
+  tft.fillRoundRect(CO2_X, CARD_Y, CARD_W, CARD_H, 8, CARTAO);
+  texto("CO2", CO2_X + 8, CARD_Y + 6, TL_DATUM, ROTULO, CARTAO, 2);
+  texto("ppm", CO2_X + CARD_W - 8, CARD_Y + 6, TR_DATUM, ROTULO, CARTAO, 2);
+
+  tft.fillRoundRect(TVOC_X, CARD_Y, CARD_W, CARD_H, 8, CARTAO);
+  texto("TVOC", TVOC_X + 8, CARD_Y + 6, TL_DATUM, ROTULO, CARTAO, 2);
+  texto("ppb", TVOC_X + CARD_W - 8, CARD_Y + 6, TR_DATUM, ROTULO, CARTAO, 2);
+
+  tft.fillRoundRect(4, AQI_Y, 312, AQI_H, 8, CARTAO);
+  texto("Qualidade do ar", 12, AQI_Y + 4, TL_DATUM, ROTULO, CARTAO, 2);
+
+  tft.fillRoundRect(4, SOM_Y, 312, SOM_H, 8, CARTAO);
+  texto("Som ambiente", 12, SOM_Y + 4, TL_DATUM, ROTULO, CARTAO, 2);
+  for (int i = 0; i < SEG_N; i++) {
+    tft.fillRect(SEG_X + i * SEG_PASSO, SEG_Y, SEG_W, SEG_H, APAGADO);
+  }
+}
+
+void desenharValor(int x, int valor, bool valido, Nivel n) {
+  char num[8];
+  if (valido) snprintf(num, sizeof(num), "%d", valor);
+  else strcpy(num, "--");
+  int cx = x + CARD_W / 2;
+  texto(num, cx, CARD_Y + 54, MC_DATUM, valido ? TFT_WHITE : ROTULO, CARTAO, 6, CARD_W - 12);
+  tft.fillRoundRect(x + 20, CARD_Y + CARD_H - 24, CARD_W - 40, 18, 9, valido ? n.cor : APAGADO);
+  texto(valido ? n.nome : "sem dados", cx, CARD_Y + CARD_H - 15, MC_DATUM, TFT_BLACK,
+        valido ? n.cor : APAGADO, 2);
+}
+
+void desenharAQI(int aqi, const char* status, uint16_t corStatus) {
+  for (int i = 0; i < 5; i++) {
+    uint16_t cor = (aqi > 0 && i < aqi) ? nivelAQI(i + 1).cor : APAGADO;
+    tft.fillRoundRect(12 + i * 38, AQI_Y + 22, 34, 14, 4, cor);
+  }
+  char txt[16];
+  if (aqi > 0) snprintf(txt, sizeof(txt), "%d - %s", aqi, nivelAQI(aqi).nome);
+  else strcpy(txt, "--");
+  texto(txt, 308, AQI_Y + 29, MR_DATUM, aqi > 0 ? nivelAQI(aqi).cor : ROTULO, CARTAO, 2, 110);
+  texto(status, 308, AQI_Y + 4, TR_DATUM, corStatus, CARTAO, 2, 150);
+}
+
+void desenharSom(int pp) {
+  static int segAnterior = -1;
+  static int somAnterior = -1;
+  static uint32_t ultimoNumero = 0;
+
+  int seg = constrain((long)pp * SEG_N / PP_MAX, 0, SEG_N);
+  if (seg != segAnterior) {
+    for (int i = 0; i < SEG_N; i++) {
+      bool aceso = i < seg, antes = i < segAnterior;
+      if (segAnterior < 0 || aceso != antes) {
+        tft.fillRect(SEG_X + i * SEG_PASSO, SEG_Y, SEG_W, SEG_H, aceso ? corSegmento(i) : APAGADO);
+      }
+    }
+    segAnterior = seg;
+  }
+
+  int som = pp > LIMITE_SOM;
+  if (som != somAnterior) {
+    uint16_t cor = som ? VERDE : APAGADO;
+    tft.fillRoundRect(226, SOM_Y + 3, 84, 18, 9, cor);
+    texto(som ? "SOM!" : "Silencio", 268, SOM_Y + 12, MC_DATUM, som ? TFT_BLACK : TFT_WHITE, cor, 2);
+    somAnterior = som;
+  }
+
+  if (millis() - ultimoNumero >= 250) {
+    ultimoNumero = millis();
+    char txt[16];
+    snprintf(txt, sizeof(txt), "nivel %d", pp);
+    texto(txt, 218, SOM_Y + 12, MR_DATUM, ROTULO, CARTAO, 2, 90);
+  }
+}
+
+void desenharRelogio() {
+  static uint32_t ultimo = 0;
+  if (millis() - ultimo < 1000) return;
+  ultimo = millis();
+  uint32_t s = millis() / 1000;
+  char txt[12];
+  snprintf(txt, sizeof(txt), "%02lu:%02lu:%02lu", s / 3600, (s / 60) % 60, s % 60);
+  texto(txt, tft.width() - 8, 15, MR_DATUM, ROTULO, TOPO, 2, 70);
+}
+
+// ---------- Leituras ----------
+
+void lerMicrofone() {
+  int minimo = 4095, maximo = 0;
+  for (int i = 0; i < AMOSTRAS; i++) {
+    int v = analogRead(PINO_MIC);
+    if (v < minimo) minimo = v;
+    if (v > maximo) maximo = v;
+    delayMicroseconds(60);
+  }
+  int pp = maximo - minimo;
+  desenharSom(pp);
+
+  static uint32_t ultimoLog = 0;
+  if (millis() - ultimoLog >= 500) {
+    ultimoLog = millis();
+    Serial.printf("MIC pp=%d min=%d max=%d %s\n", pp, minimo, maximo, pp > LIMITE_SOM ? "SOM" : "silencio");
+  }
+}
+
+void lerCO2() {
+  static uint32_t ultimo = 0;
+  if (ultimo && millis() - ultimo < 1000) return;
+  ultimo = millis();
+
+  uint8_t st, aqi, tvoc[2], eco2[2];
+  bool ok = ensAddr && ensLer(0x20, &st, 1) && ensLer(0x21, &aqi, 1) &&
+            ensLer(0x22, tvoc, 2) && ensLer(0x24, eco2, 2);
+  if (!ok) {
+    const char* erro = ensAddr ? "erro de leitura" : "sensor ausente";
+    desenharValor(CO2_X, 0, false, {});
+    desenharValor(TVOC_X, 0, false, {});
+    desenharAQI(0, erro, VERMELHO);
+    Serial.printf("ENS160 %s\n", erro);
+    return;
+  }
+
+  const char* estados[] = {"leitura ok", "aquecendo...", "estabilizando", "invalido"};
+  const uint16_t coresEstado[] = {VERDE, LARANJA, AMARELO, VERMELHO};
+  int validade = (st >> 2) & 3;
+  int e = eco2[0] | (eco2[1] << 8), t = tvoc[0] | (tvoc[1] << 8);
+  int indice = aqi & 7;
+  bool valido = validade != 3;
+
+  desenharValor(CO2_X, e, valido, nivelCO2(e));
+  desenharValor(TVOC_X, t, valido, nivelTVOC(t));
+  desenharAQI(valido ? indice : 0, estados[validade], coresEstado[validade]);
+  Serial.printf("ENS160 eCO2=%d TVOC=%d AQI=%d status=%s\n", e, t, indice, estados[validade]);
+}
 
 void setup() {
   Serial.begin(115200);
+  delay(300);
+  Serial.println("== Tela + MAX9814 (GPIO34) + ENS160 (I2C 33/22) ==");
+
+  analogSetPinAttenuation(PINO_MIC, ADC_11db);
+
+  Wire.begin(PINO_SDA, PINO_SCL);
+  escanearI2C();
+  ensIniciar();
+
+  tft.init();
+  tft.setRotation(1);
+  desenharFixo();
 }
 
 void loop() {
-  uint16_t fundo = CORES[ciclo % 4];
-  tft.init();
-  tft.setRotation(1);
-  tft.fillScreen(fundo);
-  tft.setTextDatum(MC_DATUM);
-  tft.setTextColor(TFT_WHITE, fundo);
-  tft.drawString("Oi", tft.width() / 2, tft.height() / 2, 4);
-  Serial.printf("Teste TFT: ciclo %u, Oi desenhado\n", ciclo);
-  ciclo++;
-  delay(2000);
+  lerMicrofone();
+  lerCO2();
+  desenharRelogio();
 }
