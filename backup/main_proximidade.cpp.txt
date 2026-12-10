@@ -1,0 +1,113 @@
+﻿#include <Arduino.h>
+#include <TFT_eSPI.h>
+
+// Sensor de proximidade ligado no D33 (GPIO33).
+// A maioria desses modulos (infravermelho tipo FC-51, indutivo NPN, etc.)
+// coloca a saida em LOW quando tem objeto perto.
+// O GPIO33 tambem le analogico, entao a tela mostra o valor cru (0..4095)
+// pra ajudar caso o sensor seja analogico.
+
+TFT_eSPI tft = TFT_eSPI();
+
+const uint8_t PINO_SENSOR = 33;
+const bool DETECTA_EM_LOW = true;  // troque pra false se a tela ficar invertida
+
+uint32_t deteccoes = 0;
+
+bool lerDetectado() {
+  // Le varias vezes pra filtrar ruido
+  int baixos = 0;
+  for (int n = 0; n < 10; n++) {
+    if (digitalRead(PINO_SENSOR) == LOW) baixos++;
+    delay(1);
+  }
+  bool low = baixos >= 6;
+  return DETECTA_EM_LOW ? low : !low;
+}
+
+void desenharFixo() {
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+  tft.drawString("Sensor de Proximidade", tft.width() / 2, 12, 4);
+  tft.drawFastHLine(10, 45, tft.width() - 20, TFT_DARKGREY);
+}
+
+void desenharEstado(bool detectado) {
+  uint16_t fundo = detectado ? TFT_DARKGREEN : TFT_MAROON;
+  tft.fillRoundRect(20, 60, tft.width() - 40, 90, 12, fundo);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_WHITE, fundo);
+  tft.drawString(detectado ? "OBJETO PERTO" : "LIVRE", tft.width() / 2, 105, 4);
+}
+
+void desenharInfo(int analogico, int digital) {
+  char txt[64];
+  tft.fillRect(0, 165, tft.width(), 70, TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  snprintf(txt, sizeof(txt), "Deteccoes: %lu", (unsigned long)deteccoes);
+  tft.drawString(txt, tft.width() / 2, 180, 4);
+  snprintf(txt, sizeof(txt), "D33 digital=%d   analogico=%d", digital, analogico);
+  tft.drawString(txt, tft.width() / 2, 215, 2);
+}
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+
+  // Pull-up interno: segura a linha em HIGH se o modulo tiver saida
+  // "coletor aberto" (comum em sensores NPN). Nao atrapalha os outros.
+  pinMode(PINO_SENSOR, INPUT_PULLUP);
+
+  tft.init();
+  tft.setRotation(1);
+  desenharFixo();
+  desenharEstado(false);
+  desenharInfo(analogRead(PINO_SENSOR), digitalRead(PINO_SENSOR));
+
+  Serial.println("== Sensor de proximidade no D33 ==");
+}
+
+void loop() {
+  static int ultimo = -1;
+  static uint32_t ultimaInfo = 0;
+
+  bool detectado = lerDetectado();
+
+  if ((int)detectado != ultimo) {
+    if (detectado && ultimo != -1) deteccoes++;
+    desenharEstado(detectado);
+    Serial.printf("%s\n", detectado ? "OBJETO PERTO" : "livre");
+    ultimo = detectado;
+    ultimaInfo = 0;  // forca atualizar a linha de baixo
+  }
+
+  if (millis() - ultimaInfo > 300) {
+    // Teste de fio solto: se o pino acompanha o pull-down/pull-up,
+    // ninguem esta puxando ele (sensor desligado ou fio errado).
+    pinMode(PINO_SENSOR, INPUT_PULLDOWN);
+    delayMicroseconds(200);
+    int comDown = digitalRead(PINO_SENSOR);
+    pinMode(PINO_SENSOR, INPUT_PULLUP);
+    delayMicroseconds(200);
+    int comUp = digitalRead(PINO_SENSOR);
+    bool solto = (comDown == 0 && comUp == 1);
+
+    int d = digitalRead(PINO_SENSOR);
+    int a = analogRead(PINO_SENSOR);
+    pinMode(PINO_SENSOR, INPUT_PULLUP);  // analogRead mexe no pino; volta o pull-up
+    desenharInfo(a, d);
+    if (solto) {
+      tft.setTextColor(TFT_ORANGE, TFT_BLACK);
+      tft.drawString("D33 parece SOLTO", tft.width() / 2, 155, 2);
+    } else {
+      tft.fillRect(0, 150, tft.width(), 12, TFT_BLACK);
+    }
+    Serial.printf("D33 digital=%d analogico=%d pulldown=%d pullup=%d%s\n",
+                  d, a, comDown, comUp, solto ? "  (SOLTO?)" : "");
+    ultimaInfo = millis();
+  }
+
+  delay(20);
+}

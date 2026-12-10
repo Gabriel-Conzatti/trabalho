@@ -1,0 +1,222 @@
+﻿#include <Arduino.h>
+#include <TFT_eSPI.h>
+
+// Dois sensores infravermelhos frente a frente.
+// O ESP32 liga o emissor (pino EN) de um sensor e confere se o
+// receptor (pino OUT) do outro sensor captou o sinal.
+//
+// Botao BOOT do ESP32: alterna entre o modo TESTE e o modo ALINHAR.
+// No modo ALINHAR a tela mostra ao vivo se o sinal esta chegando,
+// pra ajudar a posicionar os sensores.
+
+TFT_eSPI tft = TFT_eSPI();
+
+struct SensorIR {
+  const char* nome;
+  uint8_t pinOut;  // saida do sensor (LOW = recebendo infravermelho)
+  uint8_t pinEn;   // liga/desliga o emissor do sensor (HIGH = ligado)
+};
+
+SensorIR sensores[2] = {
+  {"34", 34, 5},  // Sensor 34 (LED verde):      OUT -> D34, EN -> D5
+  {"35", 35, 4},  // Sensor 35 (LEDs vermelhos): OUT -> D35, EN -> D4
+};
+
+const uint8_t BOTAO_BOOT = 0;
+const uint32_t INTERVALO_MS = 2000;   // tempo entre cada envio (modo teste)
+const uint32_t TEMPO_SINAL_MS = 100;  // quanto tempo o emissor fica ligado
+const uint32_t TROCA_ALINHAR_MS = 3000;  // modo alinhar: troca o emissor a cada 3 s
+
+bool modoAlinhar = false;
+uint32_t acertos[2] = {0, 0};
+uint32_t envios[2] = {0, 0};
+
+// ---------- sensores ----------
+
+void emissor(int i, bool ligado) {
+  digitalWrite(sensores[i].pinEn, ligado ? HIGH : LOW);
+}
+
+// Le o OUT varias vezes e retorna true se a maioria das leituras for LOW
+bool recebendo(int i) {
+  int baixos = 0;
+  for (int n = 0; n < 10; n++) {
+    if (digitalRead(sensores[i].pinOut) == LOW) baixos++;
+    delay(2);
+  }
+  return baixos >= 6;
+}
+
+// ---------- botao ----------
+
+bool botaoApertado() {
+  static bool anterior = HIGH;
+  bool atual = digitalRead(BOTAO_BOOT);
+  bool apertou = (anterior == HIGH && atual == LOW);
+  anterior = atual;
+  return apertou;
+}
+
+// delay que continua olhando o botao; retorna true se o botao foi apertado
+bool esperar(uint32_t ms) {
+  uint32_t inicio = millis();
+  while (millis() - inicio < ms) {
+    if (botaoApertado()) return true;
+    delay(10);
+  }
+  return false;
+}
+
+// ---------- tela ----------
+
+void desenharTitulo(const char* titulo, uint16_t cor) {
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(TC_DATUM);
+  tft.setTextColor(cor, TFT_BLACK);
+  tft.drawString(titulo, tft.width() / 2, 12, 4);
+  tft.drawFastHLine(10, 45, tft.width() - 20, TFT_DARKGREY);
+}
+
+void desenharLinha(int y, const String& texto, uint16_t cor) {
+  tft.fillRect(0, y - 16, tft.width(), 34, TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(cor, TFT_BLACK);
+  tft.drawString(texto, tft.width() / 2, y, 4);
+}
+
+void desenharRodape(const String& texto) {
+  tft.fillRect(0, 200, tft.width(), 30, TFT_BLACK);
+  tft.setTextDatum(MC_DATUM);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.drawString(texto, tft.width() / 2, 215, 2);
+}
+
+void desenharPlacar() {
+  char txt[64];
+  snprintf(txt, sizeof(txt), "%s -> %s: %lu/%lu      %s -> %s: %lu/%lu",
+           sensores[0].nome, sensores[1].nome,
+           (unsigned long)acertos[0], (unsigned long)envios[0],
+           sensores[1].nome, sensores[0].nome,
+           (unsigned long)acertos[1], (unsigned long)envios[1]);
+  desenharRodape(txt);
+}
+
+void entrarModo(bool alinhar) {
+  modoAlinhar = alinhar;
+  emissor(0, false);
+  emissor(1, false);
+  if (alinhar) {
+    desenharTitulo("Modo Alinhar", TFT_MAGENTA);
+    desenharRodape("BOOT = voltar pro teste");
+    Serial.println("== Modo ALINHAR ==");
+  } else {
+    desenharTitulo("Teste Infravermelho", TFT_CYAN);
+    desenharPlacar();
+    Serial.println("== Modo TESTE ==");
+  }
+}
+
+// ---------- modo teste ----------
+
+void enviar(int de, int para) {
+  const char* nomeDe = sensores[de].nome;
+  const char* nomePara = sensores[para].nome;
+
+  // Garante os dois emissores desligados e ve se o receptor esta quieto
+  emissor(0, false);
+  emissor(1, false);
+  delay(50);
+  bool jaRecebia = recebendo(para);
+
+  desenharLinha(95, String("Sensor ") + nomeDe + " mandou pro " + nomePara, TFT_YELLOW);
+  desenharLinha(145, "...", TFT_DARKGREY);
+
+  emissor(de, true);
+  delay(TEMPO_SINAL_MS);
+  bool recebeu = recebendo(para);
+  emissor(de, false);
+
+  envios[de]++;
+  delay(300);  // so pra dar tempo de ler a tela
+
+  if (jaRecebia) {
+    desenharLinha(145, String("Sensor ") + nomePara + ": interferencia", TFT_ORANGE);
+    Serial.printf("Sensor %s ja recebia sinal antes do envio (luz/obstaculo?)\n", nomePara);
+  } else if (recebeu) {
+    acertos[de]++;
+    desenharLinha(145, String("Sensor ") + nomePara + " recebeu!", TFT_GREEN);
+    Serial.printf("Sensor %s mandou pro %s -> %s recebeu\n", nomeDe, nomePara, nomePara);
+  } else {
+    desenharLinha(145, String("Sensor ") + nomePara + " nao recebeu", TFT_RED);
+    Serial.printf("Sensor %s mandou pro %s -> %s NAO recebeu\n", nomeDe, nomePara, nomePara);
+  }
+  desenharPlacar();
+}
+
+void loopTeste() {
+  for (int de = 0; de < 2; de++) {
+    enviar(de, 1 - de);
+    if (esperar(INTERVALO_MS)) {
+      entrarModo(true);
+      return;
+    }
+  }
+}
+
+// ---------- modo alinhar ----------
+
+void loopAlinhar() {
+  for (int de = 0; de < 2; de++) {
+    int para = 1 - de;
+    emissor(para, false);
+    emissor(de, true);
+    desenharLinha(85, String("LED do ") + sensores[de].nome + " ligado", TFT_YELLOW);
+
+    int ultimo = -1;
+    uint32_t inicio = millis();
+    while (millis() - inicio < TROCA_ALINHAR_MS) {
+      if (botaoApertado()) {
+        entrarModo(false);
+        return;
+      }
+      int r = recebendo(para) ? 1 : 0;
+      if (r != ultimo) {
+        if (r) {
+          desenharLinha(140, String(sensores[para].nome) + ": RECEBENDO", TFT_GREEN);
+        } else {
+          desenharLinha(140, String(sensores[para].nome) + ": nada", TFT_RED);
+        }
+        Serial.printf("Alinhar: LED %s ligado -> %s %s\n", sensores[de].nome,
+                      sensores[para].nome, r ? "RECEBENDO" : "nada");
+        ultimo = r;
+      }
+      delay(30);
+    }
+    emissor(de, false);
+  }
+}
+
+// ---------- principal ----------
+
+void setup() {
+  Serial.begin(115200);
+  delay(300);
+
+  pinMode(BOTAO_BOOT, INPUT_PULLUP);
+  for (int i = 0; i < 2; i++) {
+    pinMode(sensores[i].pinEn, OUTPUT);
+    pinMode(sensores[i].pinOut, INPUT);  // GPIO34/35 nao tem pull-up interno, o modulo ja tem
+  }
+
+  tft.init();
+  tft.setRotation(1);
+  entrarModo(true);  // comeca no modo alinhar
+}
+
+void loop() {
+  if (modoAlinhar) {
+    loopAlinhar();
+  } else {
+    loopTeste();
+  }
+}
