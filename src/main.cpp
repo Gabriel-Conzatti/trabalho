@@ -16,8 +16,7 @@ const uint32_t PIR_AQUECIMENTO_MS = 30000;  // o PIR da leituras falsas logo apo
 const uint8_t PINO_BUZZER = 13, BUZZER_CANAL = 0;
 const uint32_t BUZZER_FREQ = 2700;           // Hz
 const uint32_t BIPE_MS = 150;
-const uint32_t ALTO_PARA_BIPAR_MS = 5000;    // som precisa ficar no vermelho por esse tempo para bipar
-const uint32_t ALTO_TOLERANCIA_MS = 1000;    // quedas curtas abaixo do vermelho nao zeram a contagem
+const uint32_t ALTO_PARA_BIPAR_MS = 5000;    // som precisa ficar no vermelho sem interrupcao por esse tempo para bipar
 const uint8_t PINO_SDA = 33, PINO_SCL = 22;
 const int LIMITE_SOM = 400;   // nivel acima disso = "som detectado"
 const int PP_MAX = 2600;      // nivel que enche a barra (maior = menos sensivel)
@@ -94,17 +93,15 @@ void atualizarBuzzer() {
 }
 
 void verificarAlarmeSom(int nivel) {
-  static uint32_t ultimoAlto = 0;
   uint32_t agora = millis();
-  if (segmentosSom(nivel) > SEG_VERMELHO) {
-    if (!altoDesde) altoDesde = agora;
-    ultimoAlto = agora;
-  } else if (altoDesde && agora - ultimoAlto > ALTO_TOLERANCIA_MS) {
-    altoDesde = 0;
+  if (segmentosSom(nivel) <= SEG_VERMELHO) {
+    altoDesde = 0;  // saiu do vermelho: a contagem recomeca do zero
+    return;
   }
-  if (altoDesde && agora - altoDesde >= ALTO_PARA_BIPAR_MS) {
+  if (!altoDesde) altoDesde = agora ? agora : 1;
+  if (agora - altoDesde >= ALTO_PARA_BIPAR_MS) {
     bipar();
-    altoDesde = agora;  // se continuar alto, bipa de novo apos mais 5 s
+    altoDesde = agora ? agora : 1;  // se continuar alto, bipa de novo apos mais 5 s
   }
 }
 
