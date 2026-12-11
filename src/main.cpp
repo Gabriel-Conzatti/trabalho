@@ -16,10 +16,12 @@ const uint32_t PIR_AQUECIMENTO_MS = 30000;  // o PIR da leituras falsas logo apo
 const uint8_t PINO_BUZZER = 13, BUZZER_CANAL = 0;
 const uint32_t BUZZER_FREQ = 2700;           // Hz
 const uint32_t BIPE_MS = 150;
-const uint32_t BIPE_INTERVALO_MS = 2000;     // tempo minimo entre bipes (evita que o microfone ouca o proprio buzzer)
+const uint32_t ALTO_PARA_BIPAR_MS = 5000;    // som precisa ficar no vermelho por esse tempo para bipar
+const uint32_t ALTO_TOLERANCIA_MS = 1000;    // quedas curtas abaixo do vermelho nao zeram a contagem
 const uint8_t PINO_SDA = 33, PINO_SCL = 22;
-const int LIMITE_SOM = 400;   // pico-a-pico acima disso = "som detectado"
-const int PP_MAX = 2000;      // pico-a-pico que enche a barra
+const int LIMITE_SOM = 400;   // nivel acima disso = "som detectado"
+const int PP_MAX = 2600;      // nivel que enche a barra (maior = menos sensivel)
+const float SUAVIZACAO = 0.1f; // media do nivel: menor = menos sensivel a picos rapidos
 const int AMOSTRAS = 400;     // ~30 ms de audio por leitura
 
 // Paleta
@@ -75,12 +77,13 @@ int segmentosSom(int pp) {
 
 uint32_t bipeInicio = 0;
 bool bipeTocando = false;
+uint32_t altoDesde = 0;   // 0 = som fora do vermelho
 
 void bipar() {
   ledcWriteTone(BUZZER_CANAL, BUZZER_FREQ);
   bipeInicio = millis();
   bipeTocando = true;
-  Serial.println("BUZZER bipe: som no vermelho");
+  Serial.println("BUZZER bipe: som alto por mais de 5 s");
 }
 
 void atualizarBuzzer() {
@@ -90,9 +93,18 @@ void atualizarBuzzer() {
   }
 }
 
-void verificarAlarmeSom(int pp) {
-  if (!bipeInicio || millis() - bipeInicio >= BIPE_INTERVALO_MS) {
-    if (segmentosSom(pp) > SEG_VERMELHO) bipar();
+void verificarAlarmeSom(int nivel) {
+  static uint32_t ultimoAlto = 0;
+  uint32_t agora = millis();
+  if (segmentosSom(nivel) > SEG_VERMELHO) {
+    if (!altoDesde) altoDesde = agora;
+    ultimoAlto = agora;
+  } else if (altoDesde && agora - ultimoAlto > ALTO_TOLERANCIA_MS) {
+    altoDesde = 0;
+  }
+  if (altoDesde && agora - altoDesde >= ALTO_PARA_BIPAR_MS) {
+    bipar();
+    altoDesde = agora;  // se continuar alto, bipa de novo apos mais 5 s
   }
 }
 
@@ -108,6 +120,7 @@ bool ensLer(uint8_t reg, uint8_t* buf, uint8_t n) {
 }
 
 void ensIniciar() {
+  ensAddr = 0;
   for (uint8_t a : {0x52, 0x53}) {
     Wire.beginTransmission(a);
     if (Wire.endTransmission() == 0) { ensAddr = a; break; }
@@ -174,7 +187,15 @@ void desenharValor(int x, int valor, bool valido, Nivel n) {
   if (valido) snprintf(num, sizeof(num), "%d", valor);
   else strcpy(num, "--");
   int cx = x + CARD_W / 2;
-  texto(num, cx, CARD_Y + 54, MC_DATUM, valido ? TFT_WHITE : ROTULO, CARTAO, 6, CARD_W - 12);
+  // A fonte 6 (48 px) so cabe 4 digitos no cartao; acima disso usa a fonte 4.
+  int fonte = (valido && valor >= 10000) ? 4 : 6;
+  static int fonteAnterior[2] = {0, 0};
+  int &anterior = fonteAnterior[x == CO2_X ? 0 : 1];
+  if (fonte != anterior) {
+    tft.fillRect(x + 6, CARD_Y + 26, CARD_W - 12, 50, CARTAO);  // evita sobras ao trocar o tamanho
+    anterior = fonte;
+  }
+  texto(num, cx, CARD_Y + 54, MC_DATUM, valido ? TFT_WHITE : ROTULO, CARTAO, fonte, CARD_W - 12);
   tft.fillRoundRect(x + 20, CARD_Y + CARD_H - 24, CARD_W - 40, 18, 9, valido ? n.cor : APAGADO);
   texto(valido ? n.nome : "sem dados", cx, CARD_Y + CARD_H - 15, MC_DATUM, TFT_BLACK,
         valido ? n.cor : APAGADO, 2);
@@ -208,12 +229,16 @@ void desenharSom(int pp) {
     segAnterior = seg;
   }
 
-  int som = seg > SEG_VERMELHO ? 2 : (pp > LIMITE_SOM ? 1 : 0);
-  if (som != somAnterior) {
-    const char* nomes[] = {"Silencio", "SOM!", "ALTO!"};
+  int som = altoDesde ? 2 : (pp > LIMITE_SOM ? 1 : 0);
+  char rotulo[16];
+  if (som == 2) snprintf(rotulo, sizeof(rotulo), "ALTO %lus", (unsigned long)((millis() - altoDesde) / 1000));
+  else strcpy(rotulo, som ? "SOM!" : "Silencio");
+  static char rotuloAnterior[16] = "";
+  if (som != somAnterior || strcmp(rotulo, rotuloAnterior)) {
     const uint16_t cores[] = {APAGADO, VERDE, VERMELHO};
-    tft.fillRoundRect(226, SOM_Y + 3, 84, 18, 9, cores[som]);
-    texto(nomes[som], 268, SOM_Y + 12, MC_DATUM, som ? TFT_BLACK : TFT_WHITE, cores[som], 2);
+    if (som != somAnterior) tft.fillRoundRect(226, SOM_Y + 3, 84, 18, 9, cores[som]);
+    texto(rotulo, 268, SOM_Y + 12, MC_DATUM, som ? TFT_BLACK : TFT_WHITE, cores[som], 2, 70);
+    strcpy(rotuloAnterior, rotulo);
     somAnterior = som;
   }
 
@@ -246,15 +271,15 @@ void lerPIR() {
   char txt[24];
   uint16_t cor;
   if (aquecendo) {
-    snprintf(txt, sizeof(txt), "PIR iniciando %lus", (PIR_AQUECIMENTO_MS - millis()) / 1000 + 1);
+    snprintf(txt, sizeof(txt), "PIR iniciando %lus", (unsigned long)((PIR_AQUECIMENTO_MS - millis()) / 1000 + 1));
     cor = APAGADO;
   } else if (movimento) {
     strcpy(txt, "MOVIMENTO!");
     cor = LARANJA;
   } else if (jaDetectou) {
     uint32_t s = (millis() - ultimoMovimento) / 1000;
-    if (s < 60) snprintf(txt, sizeof(txt), "parado ha %lus", s);
-    else snprintf(txt, sizeof(txt), "parado ha %lum", s / 60);
+    if (s < 60) snprintf(txt, sizeof(txt), "parado ha %lus", (unsigned long)s);
+    else snprintf(txt, sizeof(txt), "parado ha %lum", (unsigned long)(s / 60));
     cor = APAGADO;
   } else {
     strcpy(txt, "sem movimento");
@@ -277,13 +302,17 @@ void lerMicrofone() {
     delayMicroseconds(60);
   }
   int pp = maximo - minimo;
-  desenharSom(pp);
-  verificarAlarmeSom(pp);
+  static float media = 0;
+  media += (pp - media) * SUAVIZACAO;
+  int nivel = (int)media;
+  verificarAlarmeSom(nivel);
+  desenharSom(nivel);
 
   static uint32_t ultimoLog = 0;
   if (millis() - ultimoLog >= 500) {
     ultimoLog = millis();
-    Serial.printf("MIC pp=%d min=%d max=%d %s\n", pp, minimo, maximo, pp > LIMITE_SOM ? "SOM" : "silencio");
+    Serial.printf("MIC nivel=%d pp=%d %s\n", nivel, pp,
+                  altoDesde ? "ALTO" : (nivel > LIMITE_SOM ? "SOM" : "silencio"));
   }
 }
 
@@ -292,9 +321,18 @@ void lerCO2() {
   if (ultimo && millis() - ultimo < 1000) return;
   ultimo = millis();
 
+  static uint32_t ultimaBusca = 0;
+  if (!ensAddr && millis() - ultimaBusca >= 5000) {
+    ultimaBusca = millis();
+    ensIniciar();
+  }
+
   uint8_t st, aqi, tvoc[2], eco2[2];
   bool ok = ensAddr && ensLer(0x20, &st, 1) && ensLer(0x21, &aqi, 1) &&
             ensLer(0x22, tvoc, 2) && ensLer(0x24, eco2, 2);
+  static uint8_t falhas = 0;
+  if (ok) falhas = 0;
+  else if (ensAddr && ++falhas >= 5) { ensAddr = 0; falhas = 0; }  // reconecta apos 5 s de erro
   if (!ok) {
     const char* erro = ensAddr ? "erro de leitura" : "sensor ausente";
     desenharValor(CO2_X, 0, false, {});
