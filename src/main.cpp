@@ -5,6 +5,7 @@
 // Microfone MAX9814: OUT -> GPIO34, VDD -> 3V3, GND -> GND (GAIN e A/R livres).
 // Sensor ENS160 (I2C): SDA -> GPIO33, SCL -> GPIO22, VIN -> 3V3, GND -> GND.
 // Sensor PIR: OUT -> GPIO35, VCC -> VIN (5V), GND -> GND.
+// Buzzer: + -> VIN (5V), - -> coletor do transistor; emissor -> GND; base -> GPIO13 via 1 kOhm.
 // Pinagem da tela: ver platformio.ini.
 
 TFT_eSPI tft;
@@ -12,6 +13,10 @@ TFT_eSPI tft;
 const uint8_t PINO_MIC = 34;
 const uint8_t PINO_PIR = 35;
 const uint32_t PIR_AQUECIMENTO_MS = 30000;  // o PIR da leituras falsas logo apos ligar
+const uint8_t PINO_BUZZER = 13, BUZZER_CANAL = 0;
+const uint32_t BUZZER_FREQ = 2700;           // Hz
+const uint32_t BIPE_MS = 150;
+const uint32_t BIPE_INTERVALO_MS = 2000;     // tempo minimo entre bipes (evita que o microfone ouca o proprio buzzer)
 const uint8_t PINO_SDA = 33, PINO_SCL = 22;
 const int LIMITE_SOM = 400;   // pico-a-pico acima disso = "som detectado"
 const int PP_MAX = 2000;      // pico-a-pico que enche a barra
@@ -30,6 +35,7 @@ const int CO2_X = 4, TVOC_X = 162, CARD_Y = 34, CARD_W = 154, CARD_H = 100;
 const int AQI_Y = 138, AQI_H = 44;
 const int SOM_Y = 186, SOM_H = 50;
 const int SEG_N = 20, SEG_X = 12, SEG_PASSO = 15, SEG_W = 13, SEG_Y = 210, SEG_H = 18;
+const int SEG_AMARELO = SEG_N * 6 / 10, SEG_VERMELHO = SEG_N * 85 / 100;  // indice do 1o segmento de cada cor
 
 uint8_t ensAddr = 0;  // 0 = nao encontrado
 
@@ -56,9 +62,38 @@ Nivel nivelAQI(int aqi) {
 }
 
 uint16_t corSegmento(int i) {
-  if (i < SEG_N * 6 / 10) return VERDE;
-  if (i < SEG_N * 85 / 100) return AMARELO;
+  if (i < SEG_AMARELO) return VERDE;
+  if (i < SEG_VERMELHO) return AMARELO;
   return VERMELHO;
+}
+
+int segmentosSom(int pp) {
+  return constrain((long)pp * SEG_N / PP_MAX, 0, SEG_N);
+}
+
+// ---------- Buzzer ----------
+
+uint32_t bipeInicio = 0;
+bool bipeTocando = false;
+
+void bipar() {
+  ledcWriteTone(BUZZER_CANAL, BUZZER_FREQ);
+  bipeInicio = millis();
+  bipeTocando = true;
+  Serial.println("BUZZER bipe: som no vermelho");
+}
+
+void atualizarBuzzer() {
+  if (bipeTocando && millis() - bipeInicio >= BIPE_MS) {
+    ledcWrite(BUZZER_CANAL, 0);
+    bipeTocando = false;
+  }
+}
+
+void verificarAlarmeSom(int pp) {
+  if (!bipeInicio || millis() - bipeInicio >= BIPE_INTERVALO_MS) {
+    if (segmentosSom(pp) > SEG_VERMELHO) bipar();
+  }
 }
 
 // ---------- ENS160 ----------
@@ -162,7 +197,7 @@ void desenharSom(int pp) {
   static int somAnterior = -1;
   static uint32_t ultimoNumero = 0;
 
-  int seg = constrain((long)pp * SEG_N / PP_MAX, 0, SEG_N);
+  int seg = segmentosSom(pp);
   if (seg != segAnterior) {
     for (int i = 0; i < SEG_N; i++) {
       bool aceso = i < seg, antes = i < segAnterior;
@@ -173,11 +208,12 @@ void desenharSom(int pp) {
     segAnterior = seg;
   }
 
-  int som = pp > LIMITE_SOM;
+  int som = seg > SEG_VERMELHO ? 2 : (pp > LIMITE_SOM ? 1 : 0);
   if (som != somAnterior) {
-    uint16_t cor = som ? VERDE : APAGADO;
-    tft.fillRoundRect(226, SOM_Y + 3, 84, 18, 9, cor);
-    texto(som ? "SOM!" : "Silencio", 268, SOM_Y + 12, MC_DATUM, som ? TFT_BLACK : TFT_WHITE, cor, 2);
+    const char* nomes[] = {"Silencio", "SOM!", "ALTO!"};
+    const uint16_t cores[] = {APAGADO, VERDE, VERMELHO};
+    tft.fillRoundRect(226, SOM_Y + 3, 84, 18, 9, cores[som]);
+    texto(nomes[som], 268, SOM_Y + 12, MC_DATUM, som ? TFT_BLACK : TFT_WHITE, cores[som], 2);
     somAnterior = som;
   }
 
@@ -242,6 +278,7 @@ void lerMicrofone() {
   }
   int pp = maximo - minimo;
   desenharSom(pp);
+  verificarAlarmeSom(pp);
 
   static uint32_t ultimoLog = 0;
   if (millis() - ultimoLog >= 500) {
@@ -283,10 +320,13 @@ void lerCO2() {
 void setup() {
   Serial.begin(115200);
   delay(300);
-  Serial.println("== Tela + MAX9814 (GPIO34) + ENS160 (I2C 33/22) + PIR (GPIO35) ==");
+  Serial.println("== Tela + MAX9814 (GPIO34) + ENS160 (I2C 33/22) + PIR (GPIO35) + buzzer (GPIO13) ==");
 
   analogSetPinAttenuation(PINO_MIC, ADC_11db);
   pinMode(PINO_PIR, INPUT);
+  ledcSetup(BUZZER_CANAL, BUZZER_FREQ, 8);
+  ledcAttachPin(PINO_BUZZER, BUZZER_CANAL);
+  ledcWrite(BUZZER_CANAL, 0);
 
   Wire.begin(PINO_SDA, PINO_SCL);
   escanearI2C();
@@ -299,6 +339,7 @@ void setup() {
 
 void loop() {
   lerMicrofone();
+  atualizarBuzzer();
   lerCO2();
   lerPIR();
 }
