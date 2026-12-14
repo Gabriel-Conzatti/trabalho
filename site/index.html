@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Experimente o simulador do AirSense, protótipo de monitoramento ambiental para salas de reunião.">
+  <title>AirSense | Monitoramento inteligente do ambiente</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="modelo.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#inicio"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span> AirSense</a>
+      <nav aria-label="Navegação principal">
+        <a href="#simulador" class="nav-simulator">Simulador</a>
+        <a href="#projeto">Projeto</a>
+        <a href="#prototipo">Protótipo</a>
+        <a href="#equipe">Equipe</a>
+      </nav>
+    </div>
+  </header>
+  <main id="inicio">
+    <section class="wrap hero" id="simulador" aria-labelledby="titulo">
+      <div class="hero-copy">
+        <p class="eyebrow"><i class="signal" aria-hidden="true"></i> SIMULADOR INTERATIVO</p>
+        <h1 id="titulo">O ambiente<br> <span>em tempo real.</span></h1>
+        <p class="intro">Experimente o AirSense. Troque o cenário e acompanhe a reação do display, do sensor de movimento e dos alertas.</p>
+        <fieldset class="scenarios">
+          <legend>Cenário da simulação</legend>
+          <div class="scenario-options">
+            <label><input type="radio" name="cenario" value="vazia" checked><span>Sala vazia</span></label>
+            <label><input type="radio" name="cenario" value="reuniao"><span>Em reunião</span></label>
+            <label><input type="radio" name="cenario" value="abafada"><span>Sala abafada</span></label>
+          </div>
+        </fieldset>
+        <div class="sim-actions">
+          <button type="button" id="motion" class="control-button">Simular movimento <span aria-hidden="true">↗</span></button>
+          <button type="button" id="audio" class="control-button" aria-pressed="false">Bipe <span id="audio-state">desligado</span></button>
+        </div>
+        <p class="scenario-note" id="scenario-note">Ambiente silencioso, sem circulação de pessoas.</p>
+      </div>
+      <div class="viewer" id="viewer" data-power="on" data-motion="false" data-alert="good">
+        <div class="viewer-header"><span>PROTÓTIPO INTERATIVO</span><span class="viewer-state"><i class="signal" aria-hidden="true"></i><span id="device-state" role="status">Inicializando</span></span></div>
+        <div class="stage" tabindex="0" aria-label="Modelo 3D do AirSense" aria-describedby="dica-modelo">
+          <div class="stage-grid" aria-hidden="true"></div>
+          <div class="floor" aria-hidden="true"></div>
+          <div class="device" aria-hidden="true">
+            <div class="face front">
+              <div class="screen">
+                <div class="screen-content">
+                  <div class="lcd-header"><b>Ambiente</b><span id="lcd-pir">PIR iniciando</span></div>
+                  <div class="lcd-cards">
+                    <div><div class="lcd-label"><span>CO₂</span><span>ppm</span></div><strong id="lcd-co2">400</strong><span class="lcd-badge" id="lcd-co2-status">Bom</span></div>
+                    <div><div class="lcd-label"><span>TVOC</span><span>ppb</span></div><strong id="lcd-tvoc">0</strong><span class="lcd-badge" id="lcd-tvoc-status">Bom</span></div>
+                  </div>
+                  <div class="lcd-reading">
+                    <div class="lcd-label"><span>Qualidade do ar</span><span id="lcd-aqi-status">Estabilizando</span></div>
+                    <div class="lcd-bar" id="lcd-aqi"></div>
+                  </div>
+                  <div class="lcd-reading">
+                    <div class="lcd-label"><span>Som ambiente</span><span id="lcd-sound">Nível 193</span></div>
+                    <div class="lcd-bar" id="lcd-sound-bar"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="module"><div class="dome"></div><div class="leds"><i></i><i></i></div></div>
+            </div>
+            <div class="face back"><div class="port"></div></div>
+            <div class="face right"><div class="vents"></div></div>
+            <div class="face left"><div class="vents"></div></div>
+            <div class="face top"><div class="vents"></div></div>
+            <div class="face bottom"></div>
+          </div>
+        </div>
+        <div class="viewer-footer">
+          <p id="dica-modelo">Arraste ou use as setas para girar</p>
+          <div class="viewer-actions">
+            <button type="button" id="reset-modelo" aria-label="Restaurar ângulo do modelo" title="Restaurar ângulo do modelo">↺</button>
+            <button type="button" id="power" aria-label="Alimentação do protótipo" aria-pressed="true"><span aria-hidden="true">⏻</span> <span id="power-label">Ligado</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap telemetry" aria-labelledby="telemetry-title">
+      <div class="telemetry-header">
+        <h2 id="telemetry-title">Leituras do protótipo</h2>
+        <p>Dados simulados · atualização a cada segundo</p>
+      </div>
+      <div class="metrics">
+        <article class="metric"><h3>CO₂ estimado</h3><p class="metric-value"><strong id="co2">400</strong> <span>ppm</span></p><p class="metric-status" id="co2-status">Bom</p></article>
+        <article class="metric"><h3>Compostos voláteis</h3><p class="metric-value"><strong id="tvoc">0</strong> <span>ppb</span></p><p class="metric-status" id="tvoc-status">Bom</p></article>
+        <article class="metric"><h3>Qualidade do ar</h3><p class="metric-value"><strong id="aqi">1</strong> <span>AQI</span></p><p class="metric-status" id="aqi-status">Estabilizando</p></article>
+        <article class="metric"><h3>Som ambiente</h3><p class="metric-value"><strong id="sound">193</strong> <span>nível</span></p><p class="metric-status" id="sound-status">Silêncio</p></article>
+      </div>
+      <div class="history">
+        <div class="history-heading">
+          <div><h3>Histórico de CO₂</h3><p>Últimos 30 segundos da simulação</p></div>
+          <span class="history-legend"><i aria-hidden="true"></i> CO₂ estimado</span>
+        </div>
+        <canvas id="chart" role="img" aria-label="Histórico das leituras simuladas de CO₂"></canvas>
+      </div>
+    </section>
+
+    <section id="projeto" class="project">
+      <div class="wrap">
+        <div class="section-heading">
+          <p class="eyebrow">O PROJETO</p>
+          <h2>O que o AirSense vai fazer</h2>
+          <p>Em espaços fechados, o CO₂ pode aumentar sem que as pessoas percebam. O AirSense foi pensado para ajudar os colaboradores da STW a identificar condições inadequadas durante reuniões, com aplicação também em escritórios, salas de aula e outros espaços compartilhados.</p>
+        </div>
+        <div class="features">
+          <article><span class="feature-icon" aria-hidden="true">◎</span><h3>Medir o ambiente</h3><p>Acompanhar CO₂, temperatura e umidade em tempo real, além de luminosidade, presença e nível de ruído sem gravar conversas.</p></article>
+          <article><span class="feature-icon" aria-hidden="true">◫</span><h3>Exibir e alertar</h3><p>Mostrar as medições na tela e sinalizar condições inadequadas com LEDs. O controle infravermelho poderá acionar aparelhos de ar-condicionado compatíveis.</p></article>
+          <article><span class="feature-icon" aria-hidden="true">↗</span><h3>Acompanhar tendências</h3><p>O painel web planejado vai reunir o histórico das medições. A análise de tendências poderá ajudar a antecipar aumentos de CO₂.</p></article>
+        </div>
+        <details class="resources">
+          <summary>Componentes e tecnologias planejados</summary>
+          <dl>
+            <div><dt>Sensores e controle</dt><dd>ESP32-S3, SCD41 (CO₂, temperatura e umidade), BH1750 (luz), LD2410C (presença) e INMP441 (ruído).</dd></div>
+            <div><dt>Interface e automação</dt><dd>Display TFT IPS de 2,4 ou 2,8 polegadas, anel de LEDs WS2812B, dois botões, emissor IR de 940 nm com circuito de acionamento e receptor VS1838B ou equivalente.</dd></div>
+            <div><dt>Montagem e testes</dt><dd>Gabinete impresso em 3D, cabo USB-C e fonte, protoboard, jumpers e placa perfurada ou PCB. Os testes usam computador, multímetro, ferramentas de eletrônica, Wi-Fi, controle remoto e ar-condicionado compatível.</dd></div>
+            <div><dt>Software</dt><dd>VS Code e PlatformIO com C/C++, MQTT, Node.js com NestJS, PostgreSQL, React com TypeScript e GitHub.</dd></div>
+          </dl>
+        </details>
+      </div>
+    </section>
+
+    <section class="wrap gallery-section" id="prototipo">
+      <div class="section-heading">
+        <p class="eyebrow">PROTÓTIPO</p>
+        <h2>O AirSense na bancada</h2>
+        <p>Fotos da versão de bancada, com o display frontal, a cúpula do sensor de movimento, os dois LEDs e as aberturas do gabinete.</p>
+      </div>
+      <div class="gallery">
+        <figure><a href="fotos/frente.jpeg"><img src="fotos/frente.jpeg" alt="Vista frontal do AirSense com tela, sensor e LEDs" width="900" height="1600" loading="lazy"></a><figcaption>Vista frontal</figcaption></figure>
+        <figure><a href="fotos/perspectiva.jpeg"><img src="fotos/perspectiva.jpeg" alt="Gabinete do AirSense visto em perspectiva" width="900" height="1600" loading="lazy"></a><figcaption>Perspectiva</figcaption></figure>
+        <figure><a href="fotos/ventilacao.jpeg"><img src="fotos/ventilacao.jpeg" alt="Aberturas de ventilação do gabinete e cabo USB" width="900" height="1600" loading="lazy"></a><figcaption>Ventilação</figcaption></figure>
+        <figure><a href="fotos/traseira.jpeg"><img src="fotos/traseira.jpeg" alt="Parte traseira do gabinete com passagem para o cabo" width="900" height="1600" loading="lazy"></a><figcaption>Vista traseira</figcaption></figure>
+      </div>
+    </section>
+
+    <section id="equipe" class="team">
+      <div class="wrap team-inner">
+        <div><p class="eyebrow">EQUIPE</p><h2>Quem faz o AirSense</h2></div>
+        <ul>
+          <li>Pablo Jung Valdes</li>
+          <li>Kaue Oliveira Giovanella</li>
+          <li>Gabriel Krever Conzatti</li>
+          <li>Vitor Bittencourt Quadros</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+    <footer class="wrap footer"><a class="brand" href="#inicio"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span> AirSense</a><p>Projeto de monitoramento ambiental</p></footer>
+</body>
+</html>
