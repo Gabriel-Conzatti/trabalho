@@ -196,11 +196,12 @@ function plotHistory() {
   chartContext.setTransform(scale, 0, 0, scale, 0, 0);
 
   const left = 39;
-  const right = width - 14;
+  const right = width - 40;
   const top = 12;
   const bottom = height - 23;
   const xFor = (index) => left + (right - left) * index / (sampleLimit - 1);
   const yFor = (value) => bottom - (bottom - top) * value / 2000;
+  const ySound = (value) => bottom - (bottom - top) * Math.min(value, SOUND_MAX) / SOUND_MAX;
   chartContext.font = '11px ui-monospace, monospace';
   chartContext.fillStyle = '#a3a8bf';
   chartContext.strokeStyle = '#282942';
@@ -209,21 +210,31 @@ function plotHistory() {
 
   for (const value of [2000, 1500, 1000, 500, 0]) {
     const y = yFor(value);
+    chartContext.textAlign = 'right';
+    chartContext.fillStyle = '#a3a8bf';
     chartContext.fillText(String(value), left - 9, y);
+    chartContext.textAlign = 'left';
+    chartContext.fillStyle = '#7fd6a8';
+    chartContext.fillText(String(Math.round(SOUND_MAX * value / 2000)), right + 6, y);
     chartContext.beginPath();
     chartContext.moveTo(left, y);
     chartContext.lineTo(right, y);
     chartContext.stroke();
   }
 
+  chartContext.fillStyle = '#a3a8bf';
   chartContext.textBaseline = 'alphabetic';
   chartContext.textAlign = 'left';
   chartContext.fillText('−30 s', left, height - 4);
   chartContext.textAlign = 'right';
   chartContext.fillText('Agora', right, height - 4);
 
-  const points = history.map((value, index) => (
-    value === null ? null : [xFor(sampleLimit - history.length + index), yFor(value)]
+  const xAt = (index) => xFor(sampleLimit - history.length + index);
+  const points = history.map((sample, index) => (
+    sample.co2 === null ? null : [xAt(index), yFor(sample.co2)]
+  ));
+  const soundPoints = history.map((sample, index) => (
+    sample.sound === null ? null : [xAt(index), ySound(sample.sound)]
   ));
   const groups = [[]];
   for (const point of points) {
@@ -254,6 +265,26 @@ function plotHistory() {
     chartContext.stroke();
   }
 
+  // som: linha verde sem preenchimento, escala da direita (0..SOUND_MAX)
+  const soundGroups = [[]];
+  for (const point of soundPoints) {
+    if (point) soundGroups.at(-1).push(point);
+    else if (soundGroups.at(-1).length) soundGroups.push([]);
+  }
+  chartContext.lineWidth = 1.5;
+  for (const group of soundGroups.filter((points) => points.length)) {
+    drawLine(group);
+    chartContext.strokeStyle = '#5fcf95';
+    chartContext.stroke();
+  }
+  const latestSound = soundPoints.at(-1);
+  if (latestSound) {
+    chartContext.beginPath();
+    chartContext.arc(...latestSound, 3, 0, 2 * Math.PI);
+    chartContext.fillStyle = '#7fd6a8';
+    chartContext.fill();
+  }
+
   const latest = points.at(-1);
   if (latest) {
     chartContext.beginPath();
@@ -276,8 +307,8 @@ function beep() {
   oscillator.stop(now + .15);
 }
 
-function saveSample(value) {
-  history.push(value);
+function saveSample(co2, sound = null) {
+  history.push({ co2, sound });
   if (history.length > sampleLimit) history.shift();
   plotHistory();
 }
@@ -292,7 +323,7 @@ function tick() {
     }
     reading.sound = state.nivel;
     render();
-    saveSample(lv.ensOk ? reading.co2 : null);
+    saveSample(lv.ensOk ? reading.co2 : null, esp.linhas ? reading.sound : null);
     return;
   }
 
@@ -320,7 +351,7 @@ function tick() {
     loudTicks = 0;
   }
   render();
-  saveSample(reading.co2);
+  saveSample(reading.co2, reading.sound);
 }
 
 document.querySelector('.scenarios').addEventListener('change', (event) => {
@@ -414,5 +445,5 @@ if (esp.suportado) {
 }
 
 render();
-saveSample(reading.co2);
+saveSample(reading.co2, reading.sound);
 setInterval(tick, 1000);
