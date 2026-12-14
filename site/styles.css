@@ -187,6 +187,23 @@ ul.plain li { display: flex; gap: 10px; align-items: center; }
 .sim-ctrl select { grid-column: 2 / 4; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
 input[type=range] { accent-color: var(--blue); width: 100%; }
 
+.live-ctrl { display: grid; gap: 12px; min-width: 0; }
+.live-ctrl label.check { display: flex; gap: 8px; align-items: center; font-size: 15px; }
+.live-botoes { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.live-botoes .btn { margin-top: 0; }
+.btn.perigo { background: var(--red); }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.live-status { padding: 8px 12px; border-radius: 10px; font-weight: 600; font-size: 15px; border: 1px solid var(--line); background: var(--panel); }
+.live-status::before { content: "●"; margin-right: 8px; }
+.live-status.ok::before { color: var(--green); }
+.live-status.espera::before { color: var(--yellow); }
+.live-status.erro::before, .live-status.erro { color: var(--red); }
+.live-status.off::before { color: var(--muted); }
+.live-log-topo { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.live-log { height: 30vh; min-height: 140px; overflow-y: auto; background: #05080b; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font: 12px/1.45 Consolas, monospace; color: #b7c4d1; white-space: pre-wrap; word-break: break-all; }
+.live-log .alerta { color: var(--orange); }
+.live-log .sistema { color: var(--blue); }
+
 .rates { display: grid; gap: 14px; max-width: 900px; width: 100%; margin: 0 auto; }
 .rate { display: grid; grid-template-columns: 1fr 260px 110px; gap: 14px; align-items: center; }
 .rate .bar { grid-column: 1; height: 16px; background: #ffffff10; border-radius: 8px; position: relative; overflow: hidden; }
