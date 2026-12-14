@@ -20,7 +20,8 @@ mv "$NEW" "$BASE"
 echo "== 2. Rede e container esp"
 docker network inspect esp_proxy >/dev/null 2>&1 || docker network create esp_proxy
 cd "$BASE/deploy"
-docker compose up -d
+# recria sempre: o bind mount ficaria preso a pasta antiga (renomeada para .bak)
+docker compose up -d --force-recreate
 for i in $(seq 1 20); do
   st=$(docker inspect esp --format '{{.State.Health.Status}}')
   [ "$st" = healthy ] && break
