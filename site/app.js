@@ -110,7 +110,7 @@
   }
 
   // ---------- Demo da barra de segmentos ----------
-  const SEG_N = 20, PP_MAX = 2600;
+  const SEG_N = 20, PP_MAX = 3400;
   const SEG_AMARELO = Math.floor(SEG_N * 6 / 10), SEG_VERMELHO = Math.floor(SEG_N * 85 / 100);
   const segbar = document.getElementById('segbarDemo');
   const segLevel = document.getElementById('segLevel');

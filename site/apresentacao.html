@@ -209,7 +209,7 @@ ultimo = millis();</pre>
         <div class="note">
           <h3>Conversão nível → segmentos</h3>
 <pre class="code">seg = constrain(nivel * 20 / PP_MAX, 0, 20);
-// PP_MAX = 2600 → cada segmento ≈ 130</pre>
+// PP_MAX = 3400 → cada segmento = 170</pre>
           <ul>
             <li>Segmentos <b>0–11</b>: verde (até 60%)</li>
             <li>Segmentos <b>12–16</b>: amarelo (até 85%)</li>
@@ -219,11 +219,11 @@ ultimo = millis();</pre>
         <div class="note">
           <h3>Etiqueta de estado</h3>
           <ul class="plain">
-            <li><span class="pill p-gray">Silencio</span> nível ≤ 400 (<code>LIMITE_SOM</code>)</li>
-            <li><span class="pill p-green">SOM!</span> nível &gt; 400</li>
+            <li><span class="pill p-gray">Silencio</span> nível ≤ 600 (<code>LIMITE_SOM</code>)</li>
+            <li><span class="pill p-green">SOM!</span> nível &gt; 600</li>
             <li><span class="pill p-red">ALTO 3s</span> está no vermelho, com contador</li>
           </ul>
-          <label class="slider-row">Nível <input type="range" id="segLevel" min="0" max="2600" value="900"> <b id="segLevelVal">900</b></label>
+          <label class="slider-row">Nível <input type="range" id="segLevel" min="0" max="3400" value="900"> <b id="segLevelVal">900</b></label>
         </div>
       </div>
     </section>
@@ -252,7 +252,7 @@ ultimo = millis();</pre>
   }
 }</pre>
       </div>
-      <p class="small">“No vermelho” = pelo menos um segmento vermelho aceso (nível ≥ ~2340). O valor <code>0</code> significa “não está contando”, então se <code>millis()</code> valer exatamente 0 o código usa <code>1</code>.</p>
+      <p class="small">“No vermelho” = pelo menos um segmento vermelho aceso (nível ≥ 3060). O valor <code>0</code> significa “não está contando”, então se <code>millis()</code> valer exatamente 0 o código usa <code>1</code>.</p>
     </section>
 
     <!-- 12 -->
@@ -418,7 +418,7 @@ int t = tvoc[0] | (tvoc[1] &lt;&lt; 8);</pre>
           <label>eCO2 (ppm) <input type="range" id="simCO2" min="400" max="3000" value="650"><b id="simCO2v"></b></label>
           <label>TVOC (ppb) <input type="range" id="simTVOC" min="0" max="3000" value="120"><b id="simTVOCv"></b></label>
           <label>AQI <input type="range" id="simAQI" min="1" max="5" value="2"><b id="simAQIv"></b></label>
-          <label>Som (nível) <input type="range" id="simSom" min="0" max="3200" value="300"><b id="simSomv"></b></label>
+          <label>Som (nível) <input type="range" id="simSom" min="0" max="3400" value="300"><b id="simSomv"></b></label>
           <label>Status ENS160
             <select id="simStatus">
               <option value="0">leitura ok</option>

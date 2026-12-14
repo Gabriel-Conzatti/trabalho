@@ -52,8 +52,8 @@ reset.addEventListener('click', () => rotate(initialAngle.tilt, initialAngle.tur
 
 const scenarios = {
   vazia: { co2: 420, tvoc: 22, sound: 195, note: 'Ambiente silencioso, sem circulação de pessoas.' },
-  reuniao: { co2: 920, tvoc: 390, sound: 1240, note: 'Pessoas conversando e se movimentando na sala.' },
-  abafada: { co2: 1680, tvoc: 2370, sound: 2450, note: 'Ventilação reduzida e ruído alto, com disparo do alerta.' },
+  reuniao: { co2: 920, tvoc: 390, sound: 1500, note: 'Pessoas conversando e se movimentando na sala.' },
+  abafada: { co2: 1680, tvoc: 2370, sound: 3250, note: 'Ventilação reduzida e ruído alto, com disparo do alerta.' },
 };
 const levels = [
   { label: 'Bom', tone: 'good' },
@@ -93,6 +93,9 @@ let warmup = warmupTime;
 let seconds = 0;
 let motionTicks = 0;
 let loudTicks = 0;
+// mesmos valores do main.cpp (LIMITE_SOM, PP_MAX)
+const SOUND_LIMIT = 600;
+const SOUND_MAX = 3400;
 let reading = { co2: 400, tvoc: 0, sound: 193 };
 let audioContext;
 let soundEnabled = false;
@@ -144,7 +147,7 @@ function render() {
   const airIndex = lv ? lv.aqi : simulatedIndex;
   const stabilizing = lv ? lv.stabilizing : warmup > 0;
   const stabilizingText = lv ? lv.ensText : 'Estabilizando';
-  const soundCount = Math.min(soundSegments.length, Math.floor(reading.sound * soundSegments.length / 2600));
+  const soundCount = Math.min(soundSegments.length, Math.floor(reading.sound * soundSegments.length / SOUND_MAX));
   const loud = soundCount > 17;
   const alert = loud ? levels[3] : levels[airLevel];
   const moving = lv ? lv.pir === 'MOVIMENTO' : powered && warmup === 0 && motionTicks > 0;
@@ -170,7 +173,7 @@ function render() {
   write('co2-status', displayAir(co2.label), displayTone(co2.tone));
   write('tvoc-status', displayAir(tvoc.label), displayTone(tvoc.tone));
   write('aqi-status', display(stabilizing ? stabilizingText : quality[airIndex - 1]), displayTone(levels[airLevel].tone));
-  write('sound-status', display(loud ? 'Ruído alto' : (reading.sound > 400 ? 'Som detectado' : 'Silêncio')), displayTone(loud ? 'danger' : 'good'));
+  write('sound-status', display(loud ? 'Ruído alto' : (reading.sound > SOUND_LIMIT ? 'Som detectado' : 'Silêncio')), displayTone(loud ? 'danger' : 'good'));
 
   write('lcd-co2', lv && !lv.ensOk ? '--' : reading.co2);
   write('lcd-tvoc', lv && !lv.ensOk ? '--' : reading.tvoc);
@@ -311,7 +314,7 @@ function tick() {
     reading.sound = Math.round(reading.sound * .32 + (target.sound + wave * 85) * .68);
   }
 
-  loudTicks = reading.sound >= 2340 ? loudTicks + 1 : 0;
+  loudTicks = reading.sound >= SOUND_MAX * 18 / 20 ? loudTicks + 1 : 0;
   if (loudTicks >= 5) {
     beep();
     loudTicks = 0;
@@ -403,7 +406,8 @@ if (esp.suportado) {
     if (error) write('scenario-note', `Não foi possível abrir a porta: ${error}. Feche o Serial Monitor e tente de novo.`);
   });
   esp.on('bipe', () => { if (live) beep(); });
-  setInterval(() => { if (live) render(); }, 250);
+  // o som chega a cada 500 ms; atualiza já, sem esperar o tick de 1 s
+  setInterval(() => { if (live) { reading.sound = esp.estado.nivel; render(); } }, 250);
 } else {
   usb.disabled = true;
   usb.title = esp.motivoIndisponivel();

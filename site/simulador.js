@@ -11,7 +11,7 @@
   const AQI_Y = 138, AQI_H = 44, SOM_Y = 186, SOM_H = 50;
   const SEG_N = 20, SEG_X = 12, SEG_PASSO = 15, SEG_W = 13, SEG_Y = 210, SEG_H = 18;
   const SEG_AMARELO = Math.floor(SEG_N * 6 / 10), SEG_VERMELHO = Math.floor(SEG_N * 85 / 100);
-  const LIMITE_SOM = 400, PP_MAX = 2600, SUAVIZACAO = 0.1;
+  const LIMITE_SOM = 600, PP_MAX = 3400, SUAVIZACAO = 0.1;
   const ALTO_PARA_BIPAR_MS = 5000, PIR_AQUECIMENTO_MS = 30000;
 
   const FONTES = { 2: 'bold 12px Arial, sans-serif', 4: 'bold 20px Arial, sans-serif', 6: 'bold 44px Arial, sans-serif' };

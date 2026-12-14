@@ -18,8 +18,8 @@ const uint32_t BUZZER_FREQ = 2700;           // Hz
 const uint32_t BIPE_MS = 150;
 const uint32_t ALTO_PARA_BIPAR_MS = 5000;    // som precisa ficar no vermelho sem interrupcao por esse tempo para bipar
 const uint8_t PINO_SDA = 33, PINO_SCL = 22;
-const int LIMITE_SOM = 400;   // nivel acima disso = "som detectado"
-const int PP_MAX = 2600;      // nivel que enche a barra (maior = menos sensivel)
+const int LIMITE_SOM = 600;   // nivel acima disso = "som detectado"
+const int PP_MAX = 3400;      // nivel que enche a barra (maior = menos sensivel)
 const float SUAVIZACAO = 0.1f; // media do nivel: menor = menos sensivel a picos rapidos
 const int AMOSTRAS = 400;     // ~30 ms de audio por leitura
 

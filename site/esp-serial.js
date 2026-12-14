@@ -7,7 +7,7 @@
 //   PIR aquecendo | MOVIMENTO | sem movimento   (só quando muda)
 //   BUZZER bipe: ...
 window.EspSerial = (() => {
-  const LIMITE_SOM = 400;
+  const LIMITE_SOM = 600;
   const ESTADOS_ENS = ['leitura ok', 'aquecendo...', 'estabilizando', 'invalido'];
   const ouvintes = { linha: [], conexao: [], bipe: [] };
   const emitir = (tipo, ...args) => ouvintes[tipo].forEach((f) => f(...args));
@@ -42,9 +42,10 @@ window.EspSerial = (() => {
     if (linha.startsWith('== ')) {
       zerarEstado();
       api.estado.inicioESP = agora;
-    } else if ((m = linha.match(/^MIC nivel=(\d+) pp=(\d+) (\w+)/))) {
+    } else if ((m = linha.match(/MIC\s+nivel\s*=\s*(\d+)(?:\s+pp\s*=\s*\d+)?\s*(\w*)/))) {
+      // sem ^: tolera lixo da serial antes do texto (boot, linha cortada)
       e.nivel = +m[1];
-      if (m[3] === 'ALTO') {
+      if (m[2] === 'ALTO') {
         e.som = 2;
         if (!e.altoDesde) e.altoDesde = agora;
       } else {
