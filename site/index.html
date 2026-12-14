@@ -1,503 +1,161 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Monitor de Ambiente com ESP32 — Como funciona</title>
-  <meta name="description" content="Apresentação da lógica do monitor de ambiente com ESP32: qualidade do ar (ENS160), som (MAX9814), movimento (PIR), buzzer e display TFT.">
-  <link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Experimente o simulador do AirSense, protótipo de monitoramento ambiental para salas de reunião.">
+  <title>AirSense | Monitoramento inteligente do ambiente</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="esp-serial.js" defer></script>
+  <script src="modelo.js" defer></script>
 </head>
 <body>
-  <div class="progress"><div class="progress-bar" id="progress"></div></div>
-
-  <main class="deck" id="deck">
-
-    <!-- 1 -->
-    <section class="slide cover">
-      <div class="tag">ESP32 · Arduino · PlatformIO</div>
-      <h1>Monitor de Ambiente</h1>
-      <p class="lead">Qualidade do ar, nível de som e presença em uma tela TFT — com alarme sonoro.</p>
-      <div class="chips">
-        <span class="chip c-green">ENS160 · eCO2 / TVOC / AQI</span>
-        <span class="chip c-yellow">MAX9814 · microfone</span>
-        <span class="chip c-orange">PIR · movimento</span>
-        <span class="chip c-red">Buzzer · alarme</span>
-        <span class="chip c-blue">TFT 320×240</span>
-      </div>
-      <p class="hint">Use <kbd>←</kbd> <kbd>→</kbd>, <kbd>Espaço</kbd> ou deslize para navegar · <kbd>F</kbd> tela cheia</p>
-    </section>
-
-    <!-- 2 -->
-    <section class="slide">
-      <h2>O que o projeto faz</h2>
-      <div class="grid g3">
-        <div class="card"><div class="icon">🌫️</div><h3>Qualidade do ar</h3><p>Lê <b>eCO2</b> (ppm), <b>TVOC</b> (ppb) e o índice <b>AQI</b> (1–5) do sensor ENS160 via I2C, e classifica em Bom / Moderado / Ruim.</p></div>
-        <div class="card"><div class="icon">🎤</div><h3>Nível de som</h3><p>Mede a amplitude do microfone, suaviza o valor e mostra numa barra de 20 segmentos verde → amarelo → vermelho.</p></div>
-        <div class="card"><div class="icon">🚶</div><h3>Movimento</h3><p>O sensor PIR indica presença e a tela mostra há quanto tempo o ambiente está parado.</p></div>
-        <div class="card"><div class="icon">🔔</div><h3>Alarme</h3><p>Se o som ficar no vermelho por <b>5 s seguidos</b>, o buzzer dá um bipe — e repete a cada 5 s enquanto continuar alto.</p></div>
-        <div class="card"><div class="icon">🖥️</div><h3>Painel</h3><p>Tudo é desenhado numa tela TFT 320×240 com cartões coloridos, atualizando só o que mudou.</p></div>
-        <div class="card"><div class="icon">🧾</div><h3>Log serial</h3><p>Cada leitura também é enviada pela serial a 115200 baud para depuração.</p></div>
-      </div>
-    </section>
-
-    <!-- 3 -->
-    <section class="slide">
-      <h2>Hardware e ligações</h2>
-      <div class="cols">
-        <table class="tbl">
-          <thead><tr><th>Componente</th><th>Sinal</th><th>GPIO</th><th>Alimentação</th></tr></thead>
-          <tbody>
-            <tr><td>Microfone MAX9814</td><td>OUT (analógico)</td><td><code>34</code></td><td>3V3</td></tr>
-            <tr><td>Sensor ENS160</td><td>SDA / SCL (I2C)</td><td><code>33</code> / <code>22</code></td><td>3V3</td></tr>
-            <tr><td>Sensor PIR</td><td>OUT (digital)</td><td><code>35</code></td><td>VIN (5V)</td></tr>
-            <tr><td>Buzzer</td><td>base do transistor (1 kΩ)</td><td><code>13</code></td><td>VIN (5V)</td></tr>
-            <tr><td>Display TFT</td><td>paralelo 8 bits</td><td>ver slide 5</td><td>VIN (5V)</td></tr>
-          </tbody>
-        </table>
-        <div class="note">
-          <h3>Por que esses pinos?</h3>
-          <ul>
-            <li><b>GPIO 34 e 35</b> são só de entrada e ficam no ADC1 — ótimos para o microfone e o PIR.</li>
-            <li>O <b>buzzer</b> é acionado por um transistor: o ESP32 só controla a base, quem fornece a corrente é o 5V.</li>
-            <li>O I2C usa pinos customizados (33/22) porque os pinos padrão estão ocupados pelo barramento da tela.</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4 -->
-    <section class="slide">
-      <h2>Estrutura do projeto</h2>
-      <div class="cols">
-        <pre class="tree">Sensor/
-├── <b>platformio.ini</b>   ← placa, biblioteca e pinos da tela
-├── src/
-│   └── <b>main.cpp</b>     ← firmware atual (este painel)
-└── backup/
-    ├── main_ir.cpp
-    ├── main_ir_dois_sensores.cpp.txt
-    └── main_proximidade.cpp.txt</pre>
-        <div class="note">
-          <h3>platformio.ini</h3>
-          <ul>
-            <li>Placa <code>esp32dev</code>, framework <code>arduino</code>, plataforma <code>espressif32@6.9.0</code>.</li>
-            <li>Biblioteca <code>bodmer/TFT_eSPI@2.5.43</code>.</li>
-            <li>A tela é configurada por <code>build_flags</code> (<code>-D USER_SETUP_LOADED</code>), sem editar o <code>User_Setup.h</code> da biblioteca.</li>
-            <li>Driver <code>ILI9341</code> em modo <code>TFT_PARALLEL_8_BIT</code>.</li>
-            <li>Os arquivos de <code>backup/</code> são testes antigos e não entram na compilação.</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- 5 -->
-    <section class="slide">
-      <h2>A tela: barramento paralelo de 8 bits</h2>
-      <div class="cols">
-        <div class="pins">
-          <div class="pin-group"><h4>Controle</h4>
-            <div class="pin"><span>CS</span><code>27</code></div>
-            <div class="pin"><span>DC (RS)</span><code>14</code></div>
-            <div class="pin"><span>WR</span><code>26</code></div>
-            <div class="pin"><span>RD</span><code>25</code></div>
-            <div class="pin"><span>RST</span><code>32</code></div>
+  <header class="header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#inicio"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span> AirSense</a>
+      <nav aria-label="Navegação principal">
+        <a href="#simulador" class="nav-simulator">Simulador</a>
+        <a href="#projeto">Projeto</a>
+        <a href="#prototipo">Protótipo</a>
+        <a href="#equipe">Equipe</a>
+        <a href="apresentacao.html">Como funciona</a>
+      </nav>
+    </div>
+  </header>
+  <main id="inicio">
+    <section class="wrap hero" id="simulador" aria-labelledby="titulo">
+      <div class="hero-copy">
+        <p class="eyebrow"><i class="signal" aria-hidden="true"></i> SIMULADOR INTERATIVO</p>
+        <h1 id="titulo">O ambiente<br> <span>em tempo real.</span></h1>
+        <p class="intro">Experimente o AirSense. Troque o cenário e acompanhe a reação do display, do sensor de movimento e dos alertas.</p>
+        <fieldset class="scenarios">
+          <legend>Cenário da simulação</legend>
+          <div class="scenario-options">
+            <label><input type="radio" name="cenario" value="vazia" checked><span>Sala vazia</span></label>
+            <label><input type="radio" name="cenario" value="reuniao"><span>Em reunião</span></label>
+            <label><input type="radio" name="cenario" value="abafada"><span>Sala abafada</span></label>
           </div>
-          <div class="pin-group"><h4>Dados D0–D7</h4>
-            <div class="pin"><span>D0</span><code>16</code></div>
-            <div class="pin"><span>D1</span><code>17</code></div>
-            <div class="pin"><span>D2</span><code>4</code></div>
-            <div class="pin"><span>D3</span><code>5</code></div>
-            <div class="pin"><span>D4</span><code>18</code></div>
-            <div class="pin"><span>D5</span><code>19</code></div>
-            <div class="pin"><span>D6</span><code>21</code></div>
-            <div class="pin"><span>D7</span><code>23</code></div>
+        </fieldset>
+        <div class="sim-actions">
+          <button type="button" id="motion" class="control-button">Simular movimento <span aria-hidden="true">↗</span></button>
+          <button type="button" id="audio" class="control-button" aria-pressed="false">Bipe <span id="audio-state">desligado</span></button>
+          <button type="button" id="usb" class="control-button" aria-pressed="false"><span id="usb-label">Conectar ESP32 (USB)</span></button>
+        </div>
+        <p class="scenario-note" id="scenario-note">Ambiente silencioso, sem circulação de pessoas.</p>
+      </div>
+      <div class="viewer" id="viewer" data-power="on" data-motion="false" data-alert="good">
+        <div class="viewer-header"><span>PROTÓTIPO INTERATIVO</span><span class="viewer-state"><i class="signal" aria-hidden="true"></i><span id="device-state" role="status">Inicializando</span></span></div>
+        <div class="stage" tabindex="0" aria-label="Modelo 3D do AirSense" aria-describedby="dica-modelo">
+          <div class="stage-grid" aria-hidden="true"></div>
+          <div class="floor" aria-hidden="true"></div>
+          <div class="device" aria-hidden="true">
+            <div class="face front">
+              <div class="screen">
+                <div class="screen-content">
+                  <div class="lcd-header"><b>Ambiente</b><span id="lcd-pir">PIR iniciando</span></div>
+                  <div class="lcd-cards">
+                    <div><div class="lcd-label"><span>CO₂</span><span>ppm</span></div><strong id="lcd-co2">400</strong><span class="lcd-badge" id="lcd-co2-status">Bom</span></div>
+                    <div><div class="lcd-label"><span>TVOC</span><span>ppb</span></div><strong id="lcd-tvoc">0</strong><span class="lcd-badge" id="lcd-tvoc-status">Bom</span></div>
+                  </div>
+                  <div class="lcd-reading">
+                    <div class="lcd-label"><span>Qualidade do ar</span><span id="lcd-aqi-status">Estabilizando</span></div>
+                    <div class="lcd-bar" id="lcd-aqi"></div>
+                  </div>
+                  <div class="lcd-reading">
+                    <div class="lcd-label"><span>Som ambiente</span><span id="lcd-sound">Nível 193</span></div>
+                    <div class="lcd-bar" id="lcd-sound-bar"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="module"><div class="dome"></div><div class="leds"><i></i><i></i></div></div>
+            </div>
+            <div class="face back"><div class="port"></div></div>
+            <div class="face right"><div class="vents"></div></div>
+            <div class="face left"><div class="vents"></div></div>
+            <div class="face top"><div class="vents"></div></div>
+            <div class="face bottom"></div>
           </div>
         </div>
-        <div class="note">
-          <h3>Como funciona</h3>
-          <ul>
-            <li>Cada byte é colocado nos 8 pinos de dados de uma vez e “carimbado” com um pulso em <b>WR</b>.</li>
-            <li><b>DC</b> diz se o byte é um comando ou um dado de pixel.</li>
-            <li>É bem mais rápido que SPI — por isso a tela consegue atualizar a barra de som continuamente.</li>
-            <li>Se a tela ficar branca, o comentário no <code>platformio.ini</code> sugere trocar o driver (ILI9486, ILI9488, ST7789, ILI9481).</li>
-          </ul>
-        </div>
-      </div>
-    </section>
-
-    <!-- 6 -->
-    <section class="slide">
-      <h2>Organização do <code>main.cpp</code></h2>
-      <div class="blocks">
-        <div class="block b-blue"><h4>Constantes</h4><p>Pinos, tempos, limites de som, paleta de cores RGB565 e coordenadas do layout.</p></div>
-        <div class="block b-green"><h4>Classificação</h4><p><code>nivelCO2</code>, <code>nivelTVOC</code>, <code>nivelAQI</code>, <code>corSegmento</code>, <code>segmentosSom</code></p></div>
-        <div class="block b-red"><h4>Buzzer</h4><p><code>bipar</code>, <code>atualizarBuzzer</code>, <code>verificarAlarmeSom</code></p></div>
-        <div class="block b-yellow"><h4>ENS160 (I2C)</h4><p><code>ensLer</code>, <code>ensIniciar</code>, <code>escanearI2C</code></p></div>
-        <div class="block b-purple"><h4>Desenho</h4><p><code>texto</code>, <code>desenharFixo</code>, <code>desenharValor</code>, <code>desenharAQI</code>, <code>desenharSom</code></p></div>
-        <div class="block b-orange"><h4>Leituras</h4><p><code>lerMicrofone</code>, <code>lerCO2</code>, <code>lerPIR</code></p></div>
-        <div class="block b-gray wide"><h4>Arduino</h4><p><code>setup()</code> roda uma vez · <code>loop()</code> roda para sempre</p></div>
-      </div>
-    </section>
-
-    <!-- 7 -->
-    <section class="slide">
-      <h2><code>setup()</code> — ao ligar</h2>
-      <ol class="steps">
-        <li><span>1</span><div><b>Serial</b> a 115200 e mensagem de boas-vindas.</div></li>
-        <li><span>2</span><div><b>Microfone:</b> atenuação <code>ADC_11db</code> para ler a faixa toda de 0 a ~3,3 V.</div></li>
-        <li><span>3</span><div><b>PIR:</b> pino 35 como entrada.</div></li>
-        <li><span>4</span><div><b>Buzzer:</b> canal PWM (LEDC) 0, 2700 Hz, preso ao GPIO 13 e começa mudo.</div></li>
-        <li><span>5</span><div><b>I2C:</b> <code>Wire.begin(33, 22)</code>, varredura de endereços e inicialização do ENS160.</div></li>
-        <li><span>6</span><div><b>Tela:</b> <code>tft.init()</code>, rotação paisagem (320×240) e <code>desenharFixo()</code> desenha a moldura.</div></li>
-      </ol>
-    </section>
-
-    <!-- 8 -->
-    <section class="slide">
-      <h2><code>loop()</code> — o ciclo principal</h2>
-      <div class="cols">
-        <div class="loop-ring">
-          <div class="node n1">lerMicrofone()<small>toda volta · ~30 ms</small></div>
-          <div class="node n2">atualizarBuzzer()<small>desliga após 150 ms</small></div>
-          <div class="node n3">lerCO2()<small>1× por segundo</small></div>
-          <div class="node n4">lerPIR()<small>a cada 250 ms</small></div>
-          <div class="center">loop()</div>
-        </div>
-        <div class="note">
-          <h3>Sem <code>delay()</code> bloqueante</h3>
-          <p>Cada função guarda o instante da última execução (<code>static uint32_t ultimo</code>) e retorna na hora se ainda não deu o tempo:</p>
-<pre class="code">if (ultimo &amp;&amp; millis() - ultimo &lt; 1000) return;
-ultimo = millis();</pre>
-          <p>Assim o microfone é lido o tempo todo e o resto “pega carona” no loop no seu próprio ritmo. A volta do loop é dominada pelos ~30 ms de amostragem do microfone.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 9 -->
-    <section class="slide">
-      <h2>Microfone: medindo o volume</h2>
-      <div class="cols">
-        <div>
-          <ol class="steps compact">
-            <li><span>1</span><div>Lê <b>400 amostras</b> do ADC com 60 µs entre elas (≈ 30 ms de áudio).</div></li>
-            <li><span>2</span><div>Guarda o <b>mínimo</b> e o <b>máximo</b>: <code>pp = max − min</code> (pico a pico).</div></li>
-            <li><span>3</span><div>Suaviza com média móvel exponencial:<br><code>media += (pp − media) × 0.1</code></div></li>
-            <li><span>4</span><div>Passa o nível para o alarme e para a barra.</div></li>
-          </ol>
-          <p class="small">Quanto menor <code>SUAVIZACAO</code>, menos o nível reage a estalos rápidos.</p>
-        </div>
-        <div class="demo">
-          <canvas id="waveCanvas" width="520" height="260"></canvas>
-          <div class="demo-ctrl">
-            <label>Volume <input type="range" id="waveVol" min="0" max="100" value="40"></label>
-            <button class="btn small-btn" id="waveClap">👏 estalo</button>
-            <div class="readout">pp: <b id="wavePP">0</b> · média: <b id="waveAvg">0</b></div>
+        <div class="viewer-footer">
+          <p id="dica-modelo">Arraste ou use as setas para girar</p>
+          <div class="viewer-actions">
+            <button type="button" id="reset-modelo" aria-label="Restaurar ângulo do modelo" title="Restaurar ângulo do modelo">↺</button>
+            <button type="button" id="power" aria-label="Alimentação do protótipo" aria-pressed="true"><span aria-hidden="true">⏻</span> <span id="power-label">Ligado</span></button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- 10 -->
-    <section class="slide">
-      <h2>Barra de som: 20 segmentos</h2>
-      <div class="segbar" id="segbarDemo"></div>
-      <div class="cols">
-        <div class="note">
-          <h3>Conversão nível → segmentos</h3>
-<pre class="code">seg = constrain(nivel * 20 / PP_MAX, 0, 20);
-// PP_MAX = 2600 → cada segmento ≈ 130</pre>
-          <ul>
-            <li>Segmentos <b>0–11</b>: verde (até 60%)</li>
-            <li>Segmentos <b>12–16</b>: amarelo (até 85%)</li>
-            <li>Segmentos <b>17–19</b>: vermelho</li>
-          </ul>
+    <section class="wrap telemetry" aria-labelledby="telemetry-title">
+      <div class="telemetry-header">
+        <h2 id="telemetry-title">Leituras do protótipo</h2>
+        <p id="telemetry-source">Dados simulados · atualização a cada segundo</p>
+      </div>
+      <div class="metrics">
+        <article class="metric"><h3>CO₂ estimado</h3><p class="metric-value"><strong id="co2">400</strong> <span>ppm</span></p><p class="metric-status" id="co2-status">Bom</p></article>
+        <article class="metric"><h3>Compostos voláteis</h3><p class="metric-value"><strong id="tvoc">0</strong> <span>ppb</span></p><p class="metric-status" id="tvoc-status">Bom</p></article>
+        <article class="metric"><h3>Qualidade do ar</h3><p class="metric-value"><strong id="aqi">1</strong> <span>AQI</span></p><p class="metric-status" id="aqi-status">Estabilizando</p></article>
+        <article class="metric"><h3>Som ambiente</h3><p class="metric-value"><strong id="sound">193</strong> <span>nível</span></p><p class="metric-status" id="sound-status">Silêncio</p></article>
+      </div>
+      <div class="history">
+        <div class="history-heading">
+          <div><h3>Histórico de CO₂</h3><p id="history-source">Últimos 30 segundos da simulação</p></div>
+          <span class="history-legend"><i aria-hidden="true"></i> CO₂ estimado</span>
         </div>
-        <div class="note">
-          <h3>Etiqueta de estado</h3>
-          <ul class="plain">
-            <li><span class="pill p-gray">Silencio</span> nível ≤ 400 (<code>LIMITE_SOM</code>)</li>
-            <li><span class="pill p-green">SOM!</span> nível &gt; 400</li>
-            <li><span class="pill p-red">ALTO 3s</span> está no vermelho, com contador</li>
-          </ul>
-          <label class="slider-row">Nível <input type="range" id="segLevel" min="0" max="2600" value="900"> <b id="segLevelVal">900</b></label>
-        </div>
+        <canvas id="chart" role="img" aria-label="Histórico das leituras simuladas de CO₂"></canvas>
       </div>
     </section>
 
-    <!-- 11 -->
-    <section class="slide">
-      <h2>Alarme de som: lógica dos 5 segundos</h2>
-      <div class="cols">
-        <div class="fsm">
-          <div class="state s-ok">Fora do vermelho<small>altoDesde = 0</small></div>
-          <div class="arrow">entra no vermelho ↓ &nbsp;·&nbsp; ↑ sai do vermelho (zera)</div>
-          <div class="state s-warn">Contando<small>altoDesde = instante em que entrou</small></div>
-          <div class="arrow">≥ 5000 ms sem sair ↓</div>
-          <div class="state s-bad">BIPE! (150 ms)<small>altoDesde = agora → recomeça</small></div>
+    <section id="projeto" class="project">
+      <div class="wrap">
+        <div class="section-heading">
+          <p class="eyebrow">O PROJETO</p>
+          <h2>O que o AirSense vai fazer</h2>
+          <p>Em espaços fechados, o CO₂ pode aumentar sem que as pessoas percebam. O AirSense foi pensado para ajudar os colaboradores da STW a identificar condições inadequadas durante reuniões, com aplicação também em escritórios, salas de aula e outros espaços compartilhados.</p>
         </div>
-<pre class="code">void verificarAlarmeSom(int nivel) {
-  uint32_t agora = millis();
-  if (segmentosSom(nivel) &lt;= SEG_VERMELHO) {
-    altoDesde = 0;          // saiu: zera
-    return;
-  }
-  if (!altoDesde) altoDesde = agora ? agora : 1;
-  if (agora - altoDesde &gt;= ALTO_PARA_BIPAR_MS) {
-    bipar();
-    altoDesde = agora ? agora : 1; // bipa de novo em 5 s
-  }
-}</pre>
-      </div>
-      <p class="small">“No vermelho” = pelo menos um segmento vermelho aceso (nível ≥ ~2340). O valor <code>0</code> significa “não está contando”, então se <code>millis()</code> valer exatamente 0 o código usa <code>1</code>.</p>
-    </section>
-
-    <!-- 12 -->
-    <section class="slide">
-      <h2>Buzzer sem travar o programa</h2>
-      <div class="cols">
-        <div class="timeline">
-          <div class="tl-row"><span class="tl-t">t = 0</span><span><code>bipar()</code> → <code>ledcWriteTone(2700 Hz)</code>, guarda <code>bipeInicio</code></span></div>
-          <div class="tl-row"><span class="tl-t">a cada loop</span><span><code>atualizarBuzzer()</code> verifica se já passou 150 ms</span></div>
-          <div class="tl-row"><span class="tl-t">t ≥ 150 ms</span><span><code>ledcWrite(canal, 0)</code> → silêncio</span></div>
+        <div class="features">
+          <article><span class="feature-icon" aria-hidden="true">◎</span><h3>Medir o ambiente</h3><p>Acompanhar CO₂, temperatura e umidade em tempo real, além de luminosidade, presença e nível de ruído sem gravar conversas.</p></article>
+          <article><span class="feature-icon" aria-hidden="true">◫</span><h3>Exibir e alertar</h3><p>Mostrar as medições na tela e sinalizar condições inadequadas com LEDs. O controle infravermelho poderá acionar aparelhos de ar-condicionado compatíveis.</p></article>
+          <article><span class="feature-icon" aria-hidden="true">↗</span><h3>Acompanhar tendências</h3><p>O painel web planejado vai reunir o histórico das medições. A análise de tendências poderá ajudar a antecipar aumentos de CO₂.</p></article>
         </div>
-        <div class="note">
-          <h3>Por que assim?</h3>
-          <p>Um <code>delay(150)</code> congelaria a leitura do microfone e da tela. Com a flag <code>bipeTocando</code> e <code>millis()</code>, o som toca “em segundo plano”.</p>
-          <p>O PWM do ESP32 (periférico <b>LEDC</b>) gera a onda de 2,7 kHz sozinho, sem usar a CPU.</p>
-          <button class="btn" id="beepBtn">▶ Ouvir um bipe de 2700 Hz / 150 ms</button>
-        </div>
+        <details class="resources">
+          <summary>Componentes e tecnologias planejados</summary>
+          <dl>
+            <div><dt>Sensores e controle</dt><dd>ESP32-S3, SCD41 (CO₂, temperatura e umidade), BH1750 (luz), LD2410C (presença) e INMP441 (ruído).</dd></div>
+            <div><dt>Interface e automação</dt><dd>Display TFT IPS de 2,4 ou 2,8 polegadas, anel de LEDs WS2812B, dois botões, emissor IR de 940 nm com circuito de acionamento e receptor VS1838B ou equivalente.</dd></div>
+            <div><dt>Montagem e testes</dt><dd>Gabinete impresso em 3D, cabo USB-C e fonte, protoboard, jumpers e placa perfurada ou PCB. Os testes usam computador, multímetro, ferramentas de eletrônica, Wi-Fi, controle remoto e ar-condicionado compatível.</dd></div>
+            <div><dt>Software</dt><dd>VS Code e PlatformIO com C/C++, MQTT, Node.js com NestJS, PostgreSQL, React com TypeScript e GitHub.</dd></div>
+          </dl>
+        </details>
       </div>
     </section>
 
-    <!-- 13 -->
-    <section class="slide">
-      <h2>ENS160: conversando por I2C</h2>
-      <div class="cols">
-        <div class="note">
-          <h3>Inicialização — <code>ensIniciar()</code></h3>
-          <ol class="steps compact">
-            <li><span>1</span><div>Testa os endereços <code>0x52</code> e <code>0x53</code>.</div></li>
-            <li><span>2</span><div>Lê o <b>PART_ID</b> (reg. <code>0x00</code>) e confere se é <code>0x0160</code>.</div></li>
-            <li><span>3</span><div>Escreve <code>0x02</code> no <b>OPMODE</b> (reg. <code>0x10</code>) → modo <i>standard</i>.</div></li>
-          </ol>
-        </div>
-        <table class="tbl">
-          <thead><tr><th>Reg.</th><th>Nome</th><th>Bytes</th><th>Uso</th></tr></thead>
-          <tbody>
-            <tr><td><code>0x20</code></td><td>STATUS</td><td>1</td><td>bits 2–3 = validade</td></tr>
-            <tr><td><code>0x21</code></td><td>AQI</td><td>1</td><td>bits 0–2 = índice 1–5</td></tr>
-            <tr><td><code>0x22</code></td><td>TVOC</td><td>2</td><td>ppb, little-endian</td></tr>
-            <tr><td><code>0x24</code></td><td>eCO2</td><td>2</td><td>ppm, little-endian</td></tr>
-          </tbody>
-        </table>
+    <section class="wrap gallery-section" id="prototipo">
+      <div class="section-heading">
+        <p class="eyebrow">PROTÓTIPO</p>
+        <h2>O AirSense na bancada</h2>
+        <p>Fotos da versão de bancada, com o display frontal, a cúpula do sensor de movimento, os dois LEDs e as aberturas do gabinete.</p>
       </div>
-<pre class="code">int validade = (st &gt;&gt; 2) &amp; 3;     // 0 ok · 1 aquecendo · 2 estabilizando · 3 inválido
-int e = eco2[0] | (eco2[1] &lt;&lt; 8);  // junta os 2 bytes (byte baixo primeiro)
-int t = tvoc[0] | (tvoc[1] &lt;&lt; 8);</pre>
-    </section>
-
-    <!-- 14 -->
-    <section class="slide">
-      <h2>Classificação dos valores</h2>
-      <div class="grid g3">
-        <div class="card"><h3>eCO2 (ppm)</h3>
-          <div class="lvl"><span class="sw" style="background:#00ff42"></span>&lt; 800 · Bom</div>
-          <div class="lvl"><span class="sw" style="background:#ffff00"></span>800–999 · Moderado</div>
-          <div class="lvl"><span class="sw" style="background:#ff8e00"></span>1000–1499 · Ruim</div>
-          <div class="lvl"><span class="sw" style="background:#ff1410"></span>≥ 1500 · Muito ruim</div>
-        </div>
-        <div class="card"><h3>TVOC (ppb)</h3>
-          <div class="lvl"><span class="sw" style="background:#00ff42"></span>&lt; 220 · Bom</div>
-          <div class="lvl"><span class="sw" style="background:#ffff00"></span>220–659 · Moderado</div>
-          <div class="lvl"><span class="sw" style="background:#ff8e00"></span>660–2199 · Ruim</div>
-          <div class="lvl"><span class="sw" style="background:#ff1410"></span>≥ 2200 · Muito ruim</div>
-        </div>
-        <div class="card"><h3>AQI (1–5)</h3>
-          <div class="lvl"><span class="sw" style="background:#00ff42"></span>1 · Excelente</div>
-          <div class="lvl"><span class="sw" style="background:#94ff00"></span>2 · Bom</div>
-          <div class="lvl"><span class="sw" style="background:#ffff00"></span>3 · Moderado</div>
-          <div class="lvl"><span class="sw" style="background:#ff8e00"></span>4 · Ruim</div>
-          <div class="lvl"><span class="sw" style="background:#ff1410"></span>5 · Insalubre</div>
-        </div>
-      </div>
-      <p class="small">Cada função devolve um <code>struct Nivel { nome, cor }</code>, usado direto no desenho. eCO2 é uma <b>estimativa</b> calculada pelo sensor a partir dos gases, não uma medição direta de CO₂.</p>
-    </section>
-
-    <!-- 15 -->
-    <section class="slide">
-      <h2>Tolerância a falhas do sensor</h2>
-      <div class="flow">
-        <div class="fbox">lerCO2() a cada 1 s</div>
-        <div class="farrow">→</div>
-        <div class="fbox q">ensAddr = 0?</div>
-        <div class="farrow">sim →</div>
-        <div class="fbox">tenta <code>ensIniciar()</code><br>a cada 5 s</div>
-      </div>
-      <div class="flow">
-        <div class="fbox q">leitura OK?</div>
-        <div class="farrow">não →</div>
-        <div class="fbox bad">falhas++<br>tela mostra “--”</div>
-        <div class="farrow">5 falhas →</div>
-        <div class="fbox">ensAddr = 0<br>(força reconectar)</div>
-      </div>
-      <div class="note center">
-        <p>Resultado: dá para <b>desconectar e reconectar o ENS160 com tudo ligado</b>. A tela mostra <span class="pill p-red">sensor ausente</span> ou <span class="pill p-red">erro de leitura</span> e volta sozinha quando o sensor responde.</p>
+      <div class="gallery">
+        <figure><a href="fotos/frente.jpeg"><img src="fotos/frente.jpeg" alt="Vista frontal do AirSense com tela, sensor e LEDs" width="900" height="1600" loading="lazy"></a><figcaption>Vista frontal</figcaption></figure>
+        <figure><a href="fotos/perspectiva.jpeg"><img src="fotos/perspectiva.jpeg" alt="Gabinete do AirSense visto em perspectiva" width="900" height="1600" loading="lazy"></a><figcaption>Perspectiva</figcaption></figure>
+        <figure><a href="fotos/ventilacao.jpeg"><img src="fotos/ventilacao.jpeg" alt="Aberturas de ventilação do gabinete e cabo USB" width="900" height="1600" loading="lazy"></a><figcaption>Ventilação</figcaption></figure>
+        <figure><a href="fotos/traseira.jpeg"><img src="fotos/traseira.jpeg" alt="Parte traseira do gabinete com passagem para o cabo" width="900" height="1600" loading="lazy"></a><figcaption>Vista traseira</figcaption></figure>
       </div>
     </section>
 
-    <!-- 16 -->
-    <section class="slide">
-      <h2>PIR: detecção de movimento</h2>
-      <div class="cols">
-        <div class="fsm">
-          <div class="state s-gray">PIR iniciando 30s…<small>primeiros 30 s · ignora o pino</small></div>
-          <div class="arrow">↓</div>
-          <div class="state s-warn">MOVIMENTO!<small>pino em HIGH · pílula laranja</small></div>
-          <div class="arrow">↕</div>
-          <div class="state s-ok">parado ha Xs / Xm<small>conta desde o último movimento</small></div>
-        </div>
-        <div class="note">
-          <h3>Detalhes</h3>
-          <ul>
-            <li>Lido a cada <b>250 ms</b>.</li>
-            <li>O PIR dá leituras falsas logo após ligar; por isso o <b>aquecimento de 30 s</b> com contagem regressiva na tela.</li>
-            <li>Antes do primeiro movimento mostra “sem movimento”; depois mostra “parado há …”, em segundos e depois minutos.</li>
-            <li>Só loga na serial quando o estado muda.</li>
-            <li>Fica no canto direito da barra de título.</li>
-          </ul>
-        </div>
+    <section id="equipe" class="team">
+      <div class="wrap team-inner">
+        <div><p class="eyebrow">EQUIPE</p><h2>Quem faz o AirSense</h2></div>
+        <ul>
+          <li>Pablo Jung Valdes</li>
+          <li>Kaue Oliveira Giovanella</li>
+          <li>Gabriel Krever Conzatti</li>
+          <li>Vitor Bittencourt Quadros</li>
+        </ul>
       </div>
     </section>
-
-    <!-- 17 -->
-    <section class="slide">
-      <h2>Layout da tela (320 × 240)</h2>
-      <div class="cols">
-        <div class="layout">
-          <div class="lz z-top">Título “Ambiente” + PIR <small>y 0–30</small></div>
-          <div class="lz-row">
-            <div class="lz z-card">Cartão CO2<small>x 4 · 154×100</small></div>
-            <div class="lz z-card">Cartão TVOC<small>x 162 · 154×100</small></div>
-          </div>
-          <div class="lz z-aqi">Qualidade do ar · AQI <small>y 138 · h 44</small></div>
-          <div class="lz z-som">Som ambiente · barra <small>y 186 · h 50</small></div>
-        </div>
-        <div class="note">
-          <h3>Dois tipos de desenho</h3>
-          <ul>
-            <li><b><code>desenharFixo()</code></b> — roda uma vez: fundo, barra de título, cartões, rótulos (“CO2”, “ppm”…) e os 20 segmentos apagados.</li>
-            <li><b><code>desenharValor / desenharAQI / desenharSom / lerPIR</code></b> — só atualizam números, pílulas e segmentos.</li>
-          </ul>
-          <p>A função <code>texto()</code> centraliza alinhamento (<i>datum</i>), cor, fonte e <i>padding</i> — o padding apaga o texto antigo sem precisar limpar a área.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 18 -->
-    <section class="slide">
-      <h2>Desenhando só o que mudou</h2>
-      <div class="grid g2">
-        <div class="card"><h3>Barra de som</h3><p>Guarda <code>segAnterior</code>. Só repinta os segmentos cujo estado (aceso/apagado) mudou — às vezes só 1 retângulo por volta.</p></div>
-        <div class="card"><h3>Etiqueta do som</h3><p>Só redesenha a pílula se o estado ou o texto mudou (<code>rotuloAnterior</code>). O número “nivel N” atualiza no máximo a cada 250 ms.</p></div>
-        <div class="card"><h3>Números grandes</h3><p>Fonte 6 (48 px) cabe 4 dígitos; com ≥ 10000 troca para a fonte 4. Ao trocar o tamanho limpa a área para não sobrar pedaço.</p></div>
-        <div class="card"><h3>Cores RGB565</h3><p>A tela usa 16 bits por pixel (5 R · 6 G · 5 B). Ex.: <code>0x07E8</code> = verde, <code>0xF8A2</code> = vermelho.</p></div>
-      </div>
-      <p class="small">Menos pixels enviados = loop mais rápido = microfone lido com mais frequência.</p>
-    </section>
-
-    <!-- 19 -->
-    <section class="slide">
-      <h2>Simulador da tela</h2>
-      <div class="sim">
-        <div class="sim-screen"><canvas id="simCanvas" width="640" height="480"></canvas></div>
-        <div class="sim-ctrl">
-          <label>eCO2 (ppm) <input type="range" id="simCO2" min="400" max="3000" value="650"><b id="simCO2v"></b></label>
-          <label>TVOC (ppb) <input type="range" id="simTVOC" min="0" max="3000" value="120"><b id="simTVOCv"></b></label>
-          <label>AQI <input type="range" id="simAQI" min="1" max="5" value="2"><b id="simAQIv"></b></label>
-          <label>Som (nível) <input type="range" id="simSom" min="0" max="3200" value="300"><b id="simSomv"></b></label>
-          <label>Status ENS160
-            <select id="simStatus">
-              <option value="0">leitura ok</option>
-              <option value="1">aquecendo...</option>
-              <option value="2">estabilizando</option>
-              <option value="3">invalido</option>
-              <option value="-1">sensor ausente</option>
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" id="simPIR"> Movimento (PIR)</label>
-          <label class="check"><input type="checkbox" id="simAudio"> Tocar bipe do alarme</label>
-          <p class="small">Coloque o som no vermelho e espere 5 s para ver o alarme.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 20 -->
-    <section class="slide">
-      <h2>ESP32 ao vivo pela USB</h2>
-      <div class="sim">
-        <div class="sim-screen"><canvas id="liveCanvas" width="640" height="480"></canvas></div>
-        <div class="live-ctrl">
-          <div class="live-botoes">
-            <button class="btn" id="liveConectar">Conectar</button>
-            <button class="btn small-btn" id="liveReset" disabled title="Pulso no EN pelo RTS, igual ao botão EN da placa">Reiniciar ESP32</button>
-          </div>
-          <div class="live-status off" id="liveStatus">Desconectado</div>
-          <label class="check"><input type="checkbox" id="liveAudio"> Tocar bipe quando o buzzer tocar</label>
-          <div class="live-log-topo"><span class="small">Serial (115200 baud) · <span id="liveInfo"></span></span><button class="btn small-btn" id="liveLimpar">Limpar</button></div>
-          <div class="live-log" id="liveLog" aria-live="off"></div>
-          <p class="small">Chrome ou Edge no computador. Feche o Serial Monitor do PlatformIO antes — só um programa usa a porta por vez. Nada é alterado no firmware: o site lê as mesmas linhas que o <code>Serial.printf</code> já envia.</p>
-        </div>
-      </div>
-    </section>
-
-    <!-- 21 -->
-    <section class="slide">
-      <h2>Ritmo de cada tarefa</h2>
-      <div class="rates">
-        <div class="rate"><div class="bar" style="--w:100%"></div><span>Microfone + barra de som</span><b>~33×/s</b></div>
-        <div class="rate"><div class="bar" style="--w:12%"></div><span>Número “nivel N” / PIR</span><b>4×/s</b></div>
-        <div class="rate"><div class="bar" style="--w:6%"></div><span>Log do microfone</span><b>2×/s</b></div>
-        <div class="rate"><div class="bar" style="--w:3%"></div><span>ENS160 (eCO2/TVOC/AQI)</span><b>1×/s</b></div>
-        <div class="rate"><div class="bar" style="--w:1%"></div><span>Reconexão do ENS160</span><b>a cada 5 s</b></div>
-        <div class="rate"><div class="bar" style="--w:1%"></div><span>Bipe com som alto</span><b>a cada 5 s</b></div>
-      </div>
-    </section>
-
-    <!-- 22 -->
-    <section class="slide">
-      <h2>Evolução: os testes em <code>backup/</code></h2>
-      <div class="grid g3">
-        <div class="card"><h3>main_proximidade</h3><p>Sensor de proximidade no GPIO 33: mostra “OBJETO PERTO / LIVRE”, conta detecções e detecta fio solto alternando pull-up e pull-down.</p></div>
-        <div class="card"><h3>main_ir</h3><p>Dois sensores IR frente a frente: um liga o emissor e o outro confere se recebeu. Detecta automaticamente se o EN liga em HIGH ou LOW e mantém placar de acertos.</p></div>
-        <div class="card"><h3>main_ir_dois_sensores</h3><p>Igual ao anterior com um <b>modo ALINHAR</b> (botão BOOT) que mostra ao vivo se o sinal chega, para posicionar os sensores.</p></div>
-      </div>
-      <p class="small">Todos reaproveitam o mesmo padrão: <code>TFT_eSPI</code> em paisagem, leitura com filtro de maioria e log pela serial.</p>
-    </section>
-
-    <!-- 23 -->
-    <section class="slide cover">
-      <h1>Resumo</h1>
-      <ul class="summary">
-        <li><b>setup()</b> prepara pinos, PWM, I2C e a moldura da tela.</li>
-        <li><b>loop()</b> lê o microfone continuamente; o resto roda em intervalos com <code>millis()</code>.</li>
-        <li>Valores são <b>classificados</b> por faixas e viram cores.</li>
-        <li>Som alto por <b>5 s</b> → bipe não bloqueante.</li>
-        <li>O ENS160 <b>reconecta sozinho</b> e o PIR ignora os 30 s iniciais.</li>
-        <li>A tela redesenha <b>só o que mudou</b>.</li>
-      </ul>
-      <p class="hint">Fim · <kbd>Home</kbd> volta ao início</p>
-    </section>
-
   </main>
-
-  <nav class="nav">
-    <button id="prev" aria-label="Anterior">‹</button>
-    <span id="counter">1 / 1</span>
-    <button id="next" aria-label="Próximo">›</button>
-  </nav>
-
-  <script src="app.js"></script>
-  <script src="simulador.js"></script>
-  <script src="serial.js"></script>
+    <footer class="wrap footer"><a class="brand" href="#inicio"><span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i><i></i></span> AirSense</a><p>Projeto de monitoramento ambiental</p></footer>
 </body>
 </html>

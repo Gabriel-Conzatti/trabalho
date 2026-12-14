@@ -133,4 +133,8 @@
 
   const inicial = parseInt(location.hash.slice(1), 10);
   ir(Number.isFinite(inicial) ? inicial - 1 : 0);
+  window.addEventListener('hashchange', () => {
+    const n = parseInt(location.hash.slice(1), 10);
+    if (Number.isFinite(n)) ir(n - 1);
+  });
 })();

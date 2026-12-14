@@ -1,15 +1,22 @@
-# Site de apresentação do projeto
+# Site do projeto (AirSense)
 
-Site estático (HTML + CSS + JS, sem dependências) que explica como o firmware em `../src/main.cpp` funciona, em formato de slides.
+Site estático (HTML + CSS + JS, sem dependências) com duas páginas que compartilham a conexão USB com o ESP32.
 
-- `index.html` — conteúdo dos slides
+**`index.html` — AirSense** (página inicial)
+- `style.css`, `modelo.js` — modelo 3D do protótipo, simulador por cenários, leituras, histórico de CO₂, fotos (`fotos/`) e equipe
+- Botão **Conectar ESP32 (USB)** / **Desconectar ESP32**: com o ESP32 conectado, o display do modelo, os cartões de leitura e o histórico passam a mostrar os dados reais; ao desconectar volta para a simulação
+
+**`apresentacao.html` — Como funciona** (slides sobre o `../src/main.cpp`)
 - `styles.css` — visual
 - `app.js` — navegação (setas, espaço, swipe, `F` = tela cheia, `#N` na URL abre o slide N) e demos
 - `simulador.js` — `TelaESP`, a réplica da tela 320×240 com a mesma lógica do firmware, e o simulador com controles
-- `serial.js` — modo ao vivo (slide 20): conecta no ESP32 pela USB com a Web Serial (Chrome/Edge, 115200 baud), interpreta as linhas `MIC`, `ENS160`, `PIR` e `BUZZER` que o firmware já imprime e mostra na réplica da tela; botões Conectar/Desconectar e Reiniciar ESP32 (pulso no EN pelo RTS)
+- `serial.js` — slide 20 "ESP32 ao vivo pela USB": réplica da tela com os dados reais, log da serial, Conectar/Desconectar e Reiniciar ESP32 (pulso no EN pelo RTS)
 
-A Web Serial só funciona em HTTPS ou `localhost`, e a porta não pode estar aberta em outro programa (feche o Serial Monitor do PlatformIO).
+**`esp-serial.js` — conexão compartilhada** (Web Serial, 115200 baud)
+- Interpreta as linhas que o firmware já imprime: `MIC nivel=…`, `ENS160 eCO2=… TVOC=… AQI=… status=…`, `PIR …`, `BUZZER …`. O firmware não precisa de alteração.
+- Só funciona no Chrome/Edge do computador, em HTTPS ou `localhost`, e a porta não pode estar aberta em outro programa (feche o Serial Monitor do PlatformIO).
 
+`server.mjs` é um servidor local opcional (`node site/server.mjs`, porta 4173).
 ## Testar localmente
 
 ```bash
