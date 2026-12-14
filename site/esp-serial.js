@@ -1,7 +1,7 @@
 // Conexão USB com o ESP32 (Web Serial, 115200 baud) e interpretação das linhas
 // que o src/main.cpp já imprime. Usado pela apresentação (serial.js) e pela
 // página do AirSense (modelo.js).
-//   MIC nivel=N pp=P ALTO|SOM|silencio          (a cada 500 ms)
+//   MIC nivel=N pp=P ALTO|SOM|silencio          (a cada 500 ms; firmware antigo: MIC pp=P min=.. max=..)
 //   ENS160 eCO2=E TVOC=T AQI=A status=...       (a cada 1 s)
 //   ENS160 erro de leitura | sensor ausente
 //   PIR aquecendo | MOVIMENTO | sem movimento   (só quando muda)
@@ -28,7 +28,7 @@ window.EspSerial = (() => {
       inicioESP: null,           // instante do banner do setup() (reinício do ESP32)
       pir: null, ultimoMovimento: null,
       ens: null,                 // {st, e, t, a} ou {erro}
-      nivel: 0, som: 0, altoDesde: 0, bipeAte: 0,
+      nivel: 0, som: 0, altoDesde: 0, bipeAte: 0, temMic: false, ppMedia: null,
     };
   }
   zerarEstado();
@@ -42,10 +42,21 @@ window.EspSerial = (() => {
     if (linha.startsWith('== ')) {
       zerarEstado();
       api.estado.inicioESP = agora;
-    } else if ((m = linha.match(/MIC\s+nivel\s*=\s*(\d+)(?:\s+pp\s*=\s*\d+)?\s*(\w*)/))) {
-      // sem ^: tolera lixo da serial antes do texto (boot, linha cortada)
-      e.nivel = +m[1];
-      if (m[2] === 'ALTO') {
+    } else if ((m = linha.match(/MIC\b(.*)$/)) && /(nivel|pp)\s*=\s*\d/.test(m[1])) {
+      // sem ^: tolera lixo da serial antes do texto (boot, linha cortada).
+      // Firmware atual: "MIC nivel=N pp=P SOM". Versões antigas: "MIC pp=P min=.. max=.. SOM"
+      // (sem nivel) -> suaviza o pp aqui do mesmo jeito que o firmware novo faz.
+      const resto = m[1];
+      e.temMic = true;
+      const nivel = resto.match(/nivel\s*=\s*(\d+)/);
+      if (nivel) {
+        e.nivel = +nivel[1];
+      } else {
+        const pp = +resto.match(/pp\s*=\s*(\d+)/)[1];
+        e.ppMedia = e.ppMedia == null ? pp : e.ppMedia + (pp - e.ppMedia) * 0.3;
+        e.nivel = Math.round(e.ppMedia);
+      }
+      if (/\bALTO\b/.test(resto)) {
         e.som = 2;
         if (!e.altoDesde) e.altoDesde = agora;
       } else {

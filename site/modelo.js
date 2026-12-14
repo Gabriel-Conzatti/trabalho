@@ -169,11 +169,12 @@ function render() {
   write('co2', displayAir(reading.co2));
   write('tvoc', displayAir(reading.tvoc));
   write('aqi', displayAir(airIndex));
-  write('sound', display(reading.sound));
+  const noMic = Boolean(lv) && !esp.estado.temMic;
+  write('sound', noMic ? '—' : display(reading.sound));
   write('co2-status', displayAir(co2.label), displayTone(co2.tone));
   write('tvoc-status', displayAir(tvoc.label), displayTone(tvoc.tone));
   write('aqi-status', display(stabilizing ? stabilizingText : quality[airIndex - 1]), displayTone(levels[airLevel].tone));
-  write('sound-status', display(loud ? 'Ruído alto' : (reading.sound > SOUND_LIMIT ? 'Som detectado' : 'Silêncio')), displayTone(loud ? 'danger' : 'good'));
+  write('sound-status', noMic ? 'Aguardando microfone' : display(loud ? 'Ruído alto' : (reading.sound > SOUND_LIMIT ? 'Som detectado' : 'Silêncio')), displayTone(loud ? 'danger' : 'good'));
 
   write('lcd-co2', lv && !lv.ensOk ? '--' : reading.co2);
   write('lcd-tvoc', lv && !lv.ensOk ? '--' : reading.tvoc);
@@ -181,7 +182,7 @@ function render() {
   write('lcd-tvoc-status', tvoc.label, tvoc.tone);
   write('lcd-pir', pirText);
   write('lcd-aqi-status', stabilizing ? stabilizingText : `${airIndex} · ${quality[airIndex - 1]}`);
-  write('lcd-sound', `${loud ? 'Alerta' : 'Nível'} ${reading.sound}`);
+  write('lcd-sound', noMic ? 'Nível --' : `${loud ? 'Alerta' : 'Nível'} ${reading.sound}`);
   showSegments(airSegments, airIndex, () => levels[lv ? Math.max(0, airIndex - 2) : airLevel].tone);
   showSegments(soundSegments, soundCount, (index) => (index >= 17 ? 'danger' : (index >= 12 ? 'warning' : 'good')));
 }
@@ -323,7 +324,7 @@ function tick() {
     }
     reading.sound = state.nivel;
     render();
-    saveSample(lv.ensOk ? reading.co2 : null, esp.linhas ? reading.sound : null);
+    saveSample(lv.ensOk ? reading.co2 : null, state.temMic ? reading.sound : null);
     return;
   }
 
