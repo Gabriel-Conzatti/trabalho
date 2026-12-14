@@ -1,0 +1,23 @@
+# Caddyfile carregado pelo proxy (app-web-1 do projeto lynk).
+# 1) Importa, sem alterações, o Caddyfile original do lynk (funil.zhattiver.com).
+# 2) Acrescenta o site do monitor ESP32.
+import /etc/caddy/Caddyfile
+
+esp.zhattiver.com {
+	encode zstd gzip
+
+	reverse_proxy esp:80
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Content-Security-Policy "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'self'"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

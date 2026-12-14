@@ -1,0 +1,17 @@
+# Copiado para /opt/lynk/app/compose.override.yaml para hospedar esp.zhattiver.com no mesmo proxy.
+# O Caddyfile original do lynk continua intacto: Caddyfile.sites apenas o importa.
+# Para desfazer: remover /opt/lynk/app/compose.override.yaml e rodar
+#   cd /opt/lynk/app && docker compose up -d --no-deps web
+services:
+  web:
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.sites", "--adapter", "caddyfile"]
+    volumes:
+      - /opt/esp/deploy/Caddyfile.sites:/etc/caddy/Caddyfile.sites:ro
+    networks:
+      - internal
+      - esp_proxy
+
+networks:
+  esp_proxy:
+    external: true
+    name: esp_proxy

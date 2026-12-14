@@ -15,25 +15,23 @@ python -m http.server 8080
 # abra http://localhost:8080
 ```
 
-## Publicar na VPS (nginx)
+## Publicação
 
-```bash
-# no seu PC
-scp -r site/* usuario@SEU_IP:/var/www/sensor/
+Produção: https://esp.zhattiver.com
 
-# na VPS
-sudo apt install -y nginx
-sudo tee /etc/nginx/sites-available/sensor > /dev/null <<'EOF'
-server {
-    listen 80;
-    server_name seu-dominio.com;   # ou o IP da VPS
-    root /var/www/sensor;
-    index index.html;
-    location / { try_files $uri $uri/ =404; }
-}
-EOF
-sudo ln -s /etc/nginx/sites-available/sensor /etc/nginx/sites-enabled/
-sudo nginx -t && sudo systemctl reload nginx
+Os arquivos de deploy ficam em `../deploy/`:
+
+- `docker-compose.yml` + `nginx.conf` — container `esp` (nginx) servindo esta pasta, sem portas publicadas, na rede `esp_proxy`;
+- `Caddyfile.sites` — importa o Caddyfile do proxy existente (lynk / funil.zhattiver.com) sem alterá-lo e acrescenta `esp.zhattiver.com` (HTTPS automático);
+- `lynk-compose.override.yaml` — copiado para `/opt/lynk/app/compose.override.yaml`; faz o proxy `app-web-1` carregar o `Caddyfile.sites` e entrar na rede `esp_proxy`;
+- `deploy-esp.sh` — instala em `/opt/esp`, sobe o container, valida o Caddyfile, aplica o override e confere que funil e esp respondem 200 (desfaz o override se o funil cair).
+
+Atualizar o site (no PC, na raiz do repositório):
+
+```powershell
+git archive --format=tar.gz -o esp-release.tar.gz HEAD site deploy
+scp -i ~\.ssh\funil_vps_ed25519 esp-release.tar.gz deploy\deploy-esp.sh root@179.197.72.43:/tmp/
+ssh -i ~\.ssh\funil_vps_ed25519 root@179.197.72.43 "bash /tmp/deploy-esp.sh /tmp/esp-release.tar.gz"
 ```
 
-HTTPS (opcional, precisa de domínio): `sudo apt install -y certbot python3-certbot-nginx && sudo certbot --nginx -d seu-dominio.com`
+Desfazer: `rm /opt/lynk/app/compose.override.yaml && cd /opt/lynk/app && docker compose up -d --no-deps web`, depois `cd /opt/esp/deploy && docker compose down`.
